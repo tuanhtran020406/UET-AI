@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { AdminAuthError } from '@/modules/admin-auth/service';
+import {
+  AdminAuthError,
+  createSupabaseAdminAccountRepo,
+} from '@/modules/admin-auth/service';
 import { AuthError, requireAdmin } from '@/modules/auth/guards';
 import { getCoreMemberSession } from '@/modules/auth/member-session';
 import type { CoreAdminSession, MemberRole, MemberStatus } from '@/modules/auth/types';
@@ -73,8 +76,9 @@ export function extractClientIp(request: Request): string {
  * and `401` when the caller is completely unauthenticated.
  */
 export async function requireAdminApiSession(): Promise<CoreAdminSession> {
+  let admin: CoreAdminSession;
   try {
-    return await requireAdmin();
+    admin = await requireAdmin();
   } catch (error) {
     if (error instanceof AuthError && error.status === 401) {
       const member = await getCoreMemberSession().catch(() => null);
@@ -88,6 +92,17 @@ export async function requireAdminApiSession(): Promise<CoreAdminSession> {
     }
     throw error;
   }
+
+  const account = await createSupabaseAdminAccountRepo().findById(admin.adminId);
+  if (!account || !account.isActive) {
+    throw new AuthError(
+      'Tài khoản quản trị không tồn tại hoặc đã bị vô hiệu hóa',
+      401,
+      'INACTIVE_ADMIN',
+    );
+  }
+
+  return admin;
 }
 
 export type AdminMemberRecord = {

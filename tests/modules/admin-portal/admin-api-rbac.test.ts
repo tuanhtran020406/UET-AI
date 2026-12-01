@@ -10,6 +10,8 @@ const {
   mockCreateAdminSessionToken,
   mockCreateAdminAuthService,
   mockCreateSupabaseAdminAccountRepo,
+  mockAdminAccountRepo,
+  mockSupabaseAdmin,
   mockListAdminMembers,
   mockListWhitelistSyncLogs,
   mockUpdateAdminMember,
@@ -29,6 +31,14 @@ const {
     listAdminAccounts: vi.fn(),
   };
 
+  const accountRepo = {
+    findById: vi.fn(),
+  };
+
+  const supabaseAdmin = {
+    from: vi.fn(),
+  };
+
   return {
     mockRequireAdmin: vi.fn(),
     mockRequireRootAdmin: vi.fn(),
@@ -38,13 +48,19 @@ const {
     mockClearAdminSessionCookie: vi.fn(),
     mockCreateAdminSessionToken: vi.fn(),
     mockCreateAdminAuthService: vi.fn(() => service),
-    mockCreateSupabaseAdminAccountRepo: vi.fn(() => ({})),
+    mockCreateSupabaseAdminAccountRepo: vi.fn(() => accountRepo),
+    mockAdminAccountRepo: accountRepo,
+    mockSupabaseAdmin: supabaseAdmin,
     mockListAdminMembers: vi.fn(),
     mockListWhitelistSyncLogs: vi.fn(),
     mockUpdateAdminMember: vi.fn(),
     mockAdminAuthService: service,
   };
 });
+
+vi.mock('@/lib/supabase/admin', () => ({
+  createSupabaseAdminClient: vi.fn(() => mockSupabaseAdmin),
+}));
 
 vi.mock('@/modules/auth/guards', async () => {
   const actual = await vi.importActual<typeof import('@/modules/auth/guards')>(
@@ -100,7 +116,10 @@ vi.mock('@/modules/admin-portal/gate', async () => {
 import { AuthError } from '@/modules/auth/guards';
 import { AdminAuthError } from '@/modules/admin-auth/service';
 import { ADMIN_SESSION_COOKIE_NAME } from '@/modules/admin-auth/session';
-import { isMatchingAdminGateSegment } from '@/modules/admin-portal/gate';
+import {
+  isMatchingAdminGateSegment,
+  requireAdminApiSession,
+} from '@/modules/admin-portal/gate';
 import { GET as getMembers } from '@/app/api/admin/members/route';
 import { PATCH as patchMember } from '@/app/api/admin/members/[id]/route';
 import { GET as getAccounts, POST as postAccount } from '@/app/api/admin/accounts/route';
@@ -127,6 +146,18 @@ describe('isMatchingAdminGateSegment', () => {
 describe('Admin Members API RBAC & Overrides', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAdminAccountRepo.findById.mockResolvedValue({
+      id: 'admin-1',
+      username: 'rootadmin',
+      passwordHash: 'hash',
+      isRoot: true,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
   });
 
   it('GET /api/admin/members returns 401 for guest and 403 for member/editor, and returns members + syncLogs for admin', async () => {
@@ -455,6 +486,18 @@ describe('Admin Accounts API Root-Only RBAC', () => {
 describe('Admin Auth Login & Recovery API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAdminAccountRepo.findById.mockResolvedValue({
+      id: 'root-1',
+      username: 'rootadmin',
+      passwordHash: 'hash',
+      isRoot: true,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
   });
 
   it('POST /api/admin/auth/login sets admin session cookie on success and maps 401/429 on failure/rate-limit', async () => {
@@ -624,5 +667,129 @@ describe('Admin Auth Login & Recovery API', () => {
     expect(totpPayload.ok).toBe(true);
     expect(typeof totpPayload.secret).toBe('string');
     expect(totpPayload.otpauthUrl).toContain('otpauth://totp/');
+  });
+});
+
+describe('requireAdminApiSession active-account enforcement & updateAdminMember persistence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('requireAdminApiSession rejects deleted or deactivated Sub-admin JWTs with 401 INACTIVE_ADMIN', async () => {
+    // 1. Deleted Sub-admin
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'sub-deleted',
+      username: 'deletedsub',
+      isRoot: false,
+    });
+    mockAdminAccountRepo.findById.mockResolvedValueOnce(null);
+
+    await expect(requireAdminApiSession()).rejects.toMatchObject({
+      status: 401,
+      code: 'INACTIVE_ADMIN',
+    });
+
+    // 2. Deactivated Sub-admin (also verified via GET /api/admin/members)
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'sub-inactive',
+      username: 'inactivesub',
+      isRoot: false,
+    });
+    mockAdminAccountRepo.findById.mockResolvedValueOnce({
+      id: 'sub-inactive',
+      username: 'inactivesub',
+      passwordHash: 'hash',
+      isRoot: false,
+      isActive: false,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const res = await getMembers();
+    expect(res.status).toBe(401);
+  });
+
+  it('updateAdminMember sets override flags only for changed role/status, preserves them for positionLabel/isBcn, and resets on resetOverrides', async () => {
+    const actualGate = await vi.importActual<typeof import('@/modules/admin-portal/gate')>(
+      '@/modules/admin-portal/gate',
+    );
+
+    const capturedPatches: Array<Record<string, unknown>> = [];
+
+    mockSupabaseAdmin.from.mockImplementation((table: string) => {
+      expect(table).toBe('members');
+      return {
+        update: vi.fn((patch: Record<string, unknown>) => {
+          capturedPatches.push(patch);
+          return {
+            eq: vi.fn((_col: string, id: string) => ({
+              select: vi.fn(() => ({
+                maybeSingle: vi.fn(async () => ({
+                  data: {
+                    id,
+                    auth_user_id: null,
+                    email: 'member@vnu.edu.vn',
+                    full_name: 'Nguyen Van A',
+                    role: (patch.role as string | undefined) ?? 'member',
+                    role_override: (patch.role_override as boolean | undefined) ?? false,
+                    status: (patch.status as string | undefined) ?? 'active',
+                    status_override: (patch.status_override as boolean | undefined) ?? false,
+                    is_bcn: (patch.is_bcn as boolean | undefined) ?? false,
+                    position_label:
+                      'position_label' in patch
+                        ? (patch.position_label as string | null)
+                        : null,
+                    department: null,
+                    generation: null,
+                    last_synced_at: null,
+                    created_at: '2026-01-01T00:00:00.000Z',
+                    updated_at: '2026-03-01T00:00:00.000Z',
+                  },
+                  error: null,
+                })),
+              })),
+            })),
+          };
+        }),
+      };
+    });
+
+    // 1. Updating only positionLabel and isBcn must NOT set role_override or status_override
+    await actualGate.updateAdminMember('m-1', {
+      positionLabel: 'Trưởng ban Kỹ thuật',
+      isBcn: true,
+    });
+    expect(capturedPatches[0]).toEqual({
+      position_label: 'Trưởng ban Kỹ thuật',
+      is_bcn: true,
+    });
+    expect(capturedPatches[0]).not.toHaveProperty('role_override');
+    expect(capturedPatches[0]).not.toHaveProperty('status_override');
+
+    // 2. Updating role sets role_override = true without touching status_override
+    await actualGate.updateAdminMember('m-1', { role: 'editor' });
+    expect(capturedPatches[1]).toEqual({
+      role: 'editor',
+      role_override: true,
+    });
+    expect(capturedPatches[1]).not.toHaveProperty('status_override');
+
+    // 3. Updating status sets status_override = true without touching role_override
+    await actualGate.updateAdminMember('m-1', { status: 'alumni' });
+    expect(capturedPatches[2]).toEqual({
+      status: 'alumni',
+      status_override: true,
+    });
+    expect(capturedPatches[2]).not.toHaveProperty('role_override');
+
+    // 4. resetOverrides clears role_override = false and status_override = false
+    await actualGate.updateAdminMember('m-1', { resetOverrides: true });
+    expect(capturedPatches[3]).toEqual({
+      role_override: false,
+      status_override: false,
+    });
   });
 });

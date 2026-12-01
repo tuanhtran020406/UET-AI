@@ -1,10 +1,12 @@
 import { EventEditorForm } from '@/components/cms/EventEditorForm';
-import { listEventsForCms } from '@/modules/events/repository';
+import { getEventForCms, listEventsForCms } from '@/modules/events/repository';
 
 export const dynamic = 'force-dynamic';
 
 export default async function QuanTriSuKienPage() {
-  const initialEvents = await listEventsForCms().catch(() => []);
+  const events = await listEventsForCms().catch(() => []);
+  const firstFull = events[0] ? await getEventForCms(events[0].id).catch(() => null) : null;
+  const initialEvents = firstFull ? [firstFull, ...events.slice(1)] : events;
 
   return (
     <div className="space-y-4">
@@ -15,7 +17,10 @@ export default async function QuanTriSuKienPage() {
           ký.
         </p>
       </div>
-      <EventEditorForm initialEvents={initialEvents} />
+      <EventEditorForm
+        initialEvents={initialEvents}
+        initialHydratedEventId={firstFull ? firstFull.id : null}
+      />
     </div>
   );
 }

@@ -182,7 +182,28 @@ export function AdminDashboardClient({
 
   async function handleSaveMember(memberId: string) {
     const draft = memberDrafts[memberId];
-    if (!draft) return;
+    const currentMember = members.find((m) => m.id === memberId);
+    if (!draft || !currentMember) return;
+
+    const patchPayload: Record<string, unknown> = {};
+    if (draft.role !== currentMember.role) {
+      patchPayload.role = draft.role;
+    }
+    if (draft.status !== currentMember.status) {
+      patchPayload.status = draft.status;
+    }
+    const normalizedPosition = draft.positionLabel.trim() || null;
+    if (normalizedPosition !== (currentMember.positionLabel ?? null)) {
+      patchPayload.positionLabel = normalizedPosition;
+    }
+    if (draft.isBcn !== currentMember.isBcn) {
+      patchPayload.isBcn = draft.isBcn;
+    }
+
+    if (Object.keys(patchPayload).length === 0) {
+      setFeedback({ type: 'success', message: 'Không có thay đổi nào cần lưu.' });
+      return;
+    }
 
     setSavingMemberId(memberId);
     setFeedback(null);
@@ -190,12 +211,7 @@ export function AdminDashboardClient({
       const response = await fetch(`/api/admin/members/${memberId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: draft.role,
-          positionLabel: draft.positionLabel.trim() || null,
-          isBcn: draft.isBcn,
-          status: draft.status,
-        }),
+        body: JSON.stringify(patchPayload),
       });
       const result = (await response.json()) as {
         ok?: boolean;

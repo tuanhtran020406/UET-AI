@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   Download,
@@ -134,6 +134,7 @@ function eventRecordToDraft(event: EventRecord): EventDraft {
 
 type EventEditorFormProps = {
   initialEvents: EventRecord[];
+  initialHydratedEventId?: string | null;
 };
 
 const VISIBILITY_LABELS: Record<EventVisibility, string> = {
@@ -151,11 +152,20 @@ const LIFECYCLE_LABELS: Record<EventLifecycleStatus, string> = {
  * Full CMS CRUD manager for Public & Internal events, speakers, timeline,
  * Dynamic QR download links, recap gallery, and Drive resources.
  */
-export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
+export function EventEditorForm({
+  initialEvents,
+  initialHydratedEventId = null,
+}: EventEditorFormProps) {
   const [events, setEvents] = useState<EventRecord[]>(initialEvents);
   const [draft, setDraft] = useState<EventDraft>(() =>
     initialEvents[0] ? eventRecordToDraft(initialEvents[0]) : createEmptyEventDraft(),
   );
+  const [hydratedEventId, setHydratedEventId] = useState<string | null>(initialHydratedEventId);
+  const [isHydrating, setIsHydrating] = useState<boolean>(
+    Boolean(initialEvents[0] && initialHydratedEventId !== initialEvents[0].id),
+  );
+  const [hydrateError, setHydrateError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -163,6 +173,55 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+
+  const hydrateEventDetail = useCallback(async (eventId: string) => {
+    const seq = ++requestSeqRef.current;
+    setIsHydrating(true);
+    setHydrateError(null);
+
+    try {
+      const response = await fetch(`/api/cms/events/${eventId}`, { cache: 'no-store' });
+      const result = (await response.json()) as {
+        ok?: boolean;
+        event?: EventRecord;
+        error?: string;
+      };
+
+      if (seq !== requestSeqRef.current) {
+        return;
+      }
+
+      if (!response.ok || !result.ok || !result.event) {
+        setHydrateError(
+          result.error ?? 'Không thể tải đầy đủ chi tiết & tài nguyên Drive của sự kiện.',
+        );
+        return;
+      }
+
+      const fullEvent = result.event;
+      setEvents((prev) => prev.map((item) => (item.id === fullEvent.id ? fullEvent : item)));
+      setDraft(eventRecordToDraft(fullEvent));
+      setHydratedEventId(fullEvent.id);
+    } catch {
+      if (seq !== requestSeqRef.current) {
+        return;
+      }
+      setHydrateError('Lỗi kết nối khi tải tài nguyên sự kiện.');
+    } finally {
+      if (seq === requestSeqRef.current) {
+        setIsHydrating(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const first = initialEvents[0];
+    if (first && initialHydratedEventId !== first.id) {
+      void hydrateEventDetail(first.id);
+    }
+    // Only run on initial mount for initialEvents[0] hydration if needed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const filteredEvents = events.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
@@ -174,16 +233,31 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
     setFeedback(null);
     setPendingRecapImage(null);
     setDraft(eventRecordToDraft(event));
+    setHydratedEventId(null);
+    void hydrateEventDetail(event.id);
   }
 
   function startNewEvent() {
+    requestSeqRef.current += 1;
     setFeedback(null);
+    setHydrateError(null);
+    setIsHydrating(false);
+    setHydratedEventId(null);
     setPendingRecapImage(null);
     setDraft(createEmptyEventDraft());
   }
 
+  const isExistingUnready = Boolean(draft.id) && (isHydrating || hydratedEventId !== draft.id);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isSaving || isExistingUnready) {
+      setFeedback({
+        type: 'error',
+        message: 'Đang tải đầy đủ tài nguyên sự kiện, chưa thể lưu để tránh mất dữ liệu.',
+      });
+      return;
+    }
     setFeedback(null);
     setIsSaving(true);
 
@@ -267,6 +341,7 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
         return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
       });
       setDraft(eventRecordToDraft(saved));
+      setHydratedEventId(saved.id);
       setFeedback({
         type: 'success',
         message: isEditing ? 'Đã cập nhật sự kiện thành công.' : 'Đã tạo sự kiện mới thành công.',
@@ -296,7 +371,14 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
 
       const remaining = events.filter((item) => item.id !== draft.id);
       setEvents(remaining);
-      setDraft(remaining[0] ? eventRecordToDraft(remaining[0]) : createEmptyEventDraft());
+      if (remaining[0]) {
+        setDraft(eventRecordToDraft(remaining[0]));
+        setHydratedEventId(null);
+        void hydrateEventDetail(remaining[0].id);
+      } else {
+        setHydratedEventId(null);
+        setDraft(createEmptyEventDraft());
+      }
       setFeedback({ type: 'success', message: 'Đã xóa sự kiện.' });
     } catch {
       setFeedback({ type: 'error', message: 'Lỗi kết nối khi xóa sự kiện.' });
@@ -400,6 +482,28 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
               </button>
             ) : null}
           </div>
+
+          {isHydrating ? (
+            <div className="rounded-xl border border-sky-200 bg-[#E0F2FE]/60 px-4 py-3 text-sm font-medium text-[#0369A1]">
+              Đang tải chi tiết sự kiện &amp; tài nguyên Drive...
+            </div>
+          ) : null}
+
+          {hydrateError && draft.id ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+            >
+              <span>{hydrateError}</span>
+              <button
+                type="button"
+                onClick={() => void hydrateEventDetail(draft.id!)}
+                className="min-h-[36px] rounded-lg border border-red-300 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                Thử tải lại
+              </button>
+            </div>
+          ) : null}
 
           {feedback ? (
             <div
@@ -1046,11 +1150,19 @@ export function EventEditorForm({ initialEvents }: EventEditorFormProps) {
           <div className="flex items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4">
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isExistingUnready}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0284C7] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] disabled:opacity-60"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
-              <span>{isSaving ? 'Đang lưu...' : draft.id ? 'Cập nhật sự kiện' : 'Tạo sự kiện'}</span>
+              <span>
+                {isHydrating
+                  ? 'Đang tải chi tiết...'
+                  : isSaving
+                    ? 'Đang lưu...'
+                    : draft.id
+                      ? 'Cập nhật sự kiện'
+                      : 'Tạo sự kiện'}
+              </span>
             </button>
           </div>
         </form>
