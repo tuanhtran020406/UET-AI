@@ -365,6 +365,87 @@ describe('syncWhitelist', () => {
     ]);
   });
 
+  it('skips updateMember calls for unchanged members and updates changed members in bounded chunks', async () => {
+    const unchangedMembers: ExistingMemberSyncRecord[] = [
+      makeExistingMember({
+        id: 'u-1',
+        email: 'unchanged1@vnu.edu.vn',
+        fullName: 'Unchanged One',
+        role: 'member',
+        roleOverride: false,
+        status: 'active',
+        statusOverride: false,
+        department: 'Kỹ thuật',
+        generation: 'K68',
+      }),
+      makeExistingMember({
+        id: 'u-2',
+        email: 'unchanged-override@vnu.edu.vn',
+        fullName: 'Unchanged Override',
+        role: 'editor',
+        roleOverride: true,
+        status: 'locked',
+        statusOverride: false,
+        department: 'Truyền thông',
+        generation: 'K67',
+      }),
+    ];
+
+    const changedMembers: ExistingMemberSyncRecord[] = Array.from({ length: 12 }, (_, idx) =>
+      makeExistingMember({
+        id: `c-${idx + 1}`,
+        email: `changed${idx + 1}@vnu.edu.vn`,
+        fullName: `Old Name ${idx + 1}`,
+        role: 'member',
+        roleOverride: false,
+        status: 'active',
+        statusOverride: false,
+        department: 'Kỹ thuật',
+        generation: 'K68',
+      }),
+    );
+
+    const sheetRows = [
+      ['Email', 'Họ tên', 'Vai trò', 'Ban', 'Khóa/Gen', 'Trạng thái'],
+      ['unchanged1@vnu.edu.vn', 'Unchanged One', 'Member', 'Kỹ thuật', 'K68', 'Hoạt động'],
+      // Sheet proposes Member/Hoạt động, but roleOverride=true and status='locked' preserve existing values -> no effective diff
+      ['unchanged-override@vnu.edu.vn', 'Unchanged Override', 'Member', 'Truyền thông', 'K67', 'Hoạt động'],
+      ...changedMembers.map((m, idx) => [
+        m.email,
+        `New Name ${idx + 1}`,
+        'Member',
+        'Kỹ thuật',
+        'K68',
+        'Hoạt động',
+      ]),
+    ];
+
+    const { deps, spies } = createMemorySyncDeps([...unchangedMembers, ...changedMembers], sheetRows);
+
+    const firstResult = await syncWhitelist(deps, { triggeredBy: 'cron' });
+    expect(firstResult).toMatchObject({
+      ok: true,
+      addedCount: 0,
+      updatedCount: 12,
+      movedToAlumniCount: 0,
+    });
+    expect(spies.updateMember).toHaveBeenCalledTimes(12);
+    const updatedIds = spies.updateMember.mock.calls.map(([call]) => call.id);
+    expect(updatedIds).not.toContain('u-1');
+    expect(updatedIds).not.toContain('u-2');
+
+    // Second idempotent sync with exact same sheet rows must trigger 0 updateMember calls
+    spies.updateMember.mockClear();
+    const secondResult = await syncWhitelist(deps, { triggeredBy: 'cron' });
+    expect(secondResult).toMatchObject({
+      ok: true,
+      addedCount: 0,
+      updatedCount: 0,
+      movedToAlumniCount: 0,
+    });
+    expect(spies.updateMember).not.toHaveBeenCalled();
+  });
+
   it('fail-safe aborts with 0 DB mutations and logs failure when Google Sheets returns 0 valid rows', async () => {
     const initialMembers = [makeExistingMember({ id: 'm-1', status: 'active', statusOverride: false })];
     const { deps, members, logs, spies } = createMemorySyncDeps(initialMembers, [

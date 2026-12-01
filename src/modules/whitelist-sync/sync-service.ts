@@ -273,6 +273,21 @@ export async function syncWhitelist(
         continue;
       }
 
+      const nextRole = !existing.roleOverride ? parsed.role : undefined;
+      const nextStatus =
+        !existing.statusOverride && existing.status !== 'locked' ? parsed.status : undefined;
+
+      const hasChanges =
+        existing.fullName !== parsed.fullName ||
+        (existing.department ?? null) !== parsed.department ||
+        (existing.generation ?? null) !== parsed.generation ||
+        (nextRole !== undefined && existing.role !== nextRole) ||
+        (nextStatus !== undefined && existing.status !== nextStatus);
+
+      if (!hasChanges) {
+        continue;
+      }
+
       const update: ExistingMemberUpdateInput = {
         id: existing.id,
         fullName: parsed.fullName,
@@ -281,12 +296,12 @@ export async function syncWhitelist(
         lastSyncedAt: syncedAt,
       };
 
-      if (!existing.roleOverride) {
-        update.role = parsed.role;
+      if (nextRole !== undefined) {
+        update.role = nextRole;
       }
 
-      if (!existing.statusOverride && existing.status !== 'locked') {
-        update.status = parsed.status;
+      if (nextStatus !== undefined) {
+        update.status = nextStatus;
       }
 
       toUpdate.push(update);
@@ -305,8 +320,10 @@ export async function syncWhitelist(
       await deps.insertMembers(toInsert);
     }
 
-    for (const update of toUpdate) {
-      await deps.updateMember(update);
+    const UPDATE_CONCURRENCY = 10;
+    for (let i = 0; i < toUpdate.length; i += UPDATE_CONCURRENCY) {
+      const chunk = toUpdate.slice(i, i + UPDATE_CONCURRENCY);
+      await Promise.all(chunk.map((update) => deps.updateMember(update)));
     }
 
     if (missingActiveIds.length > 0) {
