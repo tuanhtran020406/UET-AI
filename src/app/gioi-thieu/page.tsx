@@ -1,0 +1,330 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  ChevronDown,
+  HelpCircle,
+  Mail,
+  Share2,
+  Users,
+} from 'lucide-react';
+import { SiteFooter } from '@/components/layout/SiteFooter';
+import { SiteHeader } from '@/components/layout/SiteHeader';
+import { BentoCard } from '@/components/ui/BentoCard';
+import {
+  getClubSettings,
+  listActiveOrgMembers,
+  listActivePartners,
+  listPublishedFaqs,
+} from '@/modules/club/repository';
+import type { ClubOrgGroupType, ClubOrgMemberRecord } from '@/modules/club/schemas';
+import { renderAcademicMarkdown } from '@/modules/content/markdown';
+import { safeGetCoreMemberSession, safeListEventsForViewer } from '@/modules/pages/data';
+import { sanitizeExternalHttpUrl } from '@/modules/pages/view-helpers';
+import { listPublicProjects } from '@/modules/projects/repository';
+
+export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Giới thiệu',
+  description:
+    'Sứ mệnh, trụ cột hoạt động, cơ cấu tổ chức và giải đáp định hướng của Câu lạc bộ Trí tuệ Nhân tạo UET AI.',
+};
+
+const ORG_GROUP_CONFIG: ReadonlyArray<{
+  type: ClubOrgGroupType;
+  heading: string;
+  subtitle: string;
+}> = [
+  {
+    type: 'bcn',
+    heading: 'Ban Chủ nhiệm (BCN)',
+    subtitle: 'Điều phối định hướng chiến lược và hoạt động chung của CLB.',
+  },
+  {
+    type: 'department',
+    heading: 'Các ban chuyên môn & vận hành',
+    subtitle: 'Trực tiếp triển khai nghiên cứu, kỹ thuật, sự kiện và truyền thông.',
+  },
+  {
+    type: 'advisor',
+    heading: 'Ban Cố vấn',
+    subtitle: 'Giảng viên và chuyên gia đồng hành cố vấn học thuật, định hướng nghề nghiệp.',
+  },
+];
+
+function OrgMemberCard({ item }: { item: ClubOrgMemberRecord }) {
+  return (
+    <BentoCard surface="white" hoverable={false} className="flex items-start gap-4 p-5">
+      {item.avatarUrl ? (
+        <img
+          src={item.avatarUrl}
+          alt={item.fullName}
+          loading="lazy"
+          className="h-14 w-14 shrink-0 rounded-full border border-[#E2E8F0] object-cover"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--brand-soft)] text-base font-bold text-[var(--brand-primary-hover)]"
+        >
+          {item.fullName.trim().slice(0, 1).toUpperCase()}
+        </div>
+      )}
+
+      <div className="min-w-0 flex-1 space-y-1">
+        <h4 className="text-base font-semibold text-[#1E293B]">{item.fullName}</h4>
+        <p className="text-sm font-medium text-[var(--brand-primary)]">{item.roleTitle}</p>
+        {item.departmentName ? (
+          <p className="inline-block rounded-md bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#475569]">
+            {item.departmentName}
+          </p>
+        ) : null}
+        {item.bio ? (
+          <p className="pt-1 text-sm leading-relaxed text-[#475569]">{item.bio}</p>
+        ) : null}
+      </div>
+    </BentoCard>
+  );
+}
+
+export default async function GioiThieuPage() {
+  const member = await safeGetCoreMemberSession();
+
+  const [settings, orgMembers, faqs, events, projects, partners] = await Promise.all([
+    getClubSettings(),
+    listActiveOrgMembers(),
+    listPublishedFaqs(),
+    safeListEventsForViewer(member),
+    listPublicProjects(),
+    listActivePartners(),
+  ]);
+
+  const renderedFaqs = await Promise.all(
+    faqs.map(async (faq) => ({
+      ...faq,
+      rendered: await renderAcademicMarkdown(faq.answerMd),
+    })),
+  );
+
+  const awardsCount = projects.filter((p) => p.category === 'award').length;
+  const highlights = [
+    { label: 'Sự kiện đã công bố', count: events.length, href: '/su-kien' },
+    { label: 'Dự án & Nghiên cứu', count: projects.length, href: '/du-an' },
+    { label: 'Giải thưởng & Thành tích', count: awardsCount, href: '/du-an?category=award' },
+    { label: 'Đối tác đồng hành', count: partners.length, href: '/doi-tac' },
+  ].filter((item) => item.count > 0);
+
+  const nonEmptyOrgGroups = ORG_GROUP_CONFIG.map((group) => ({
+    ...group,
+    members: orgMembers.filter((m) => m.groupType === group.type),
+  })).filter((group) => group.members.length > 0);
+
+  const fanpageUrl = sanitizeExternalHttpUrl(settings.facebookUrl);
+  const contactEmail = settings.contactEmail?.trim() || null;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
+      <SiteHeader member={member} />
+
+      <main className="flex-1">
+        {/* Mission & Tagline */}
+        <section className="border-b border-[#E2E8F0] bg-[#FFFFFF]">
+          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+            <div className="max-w-3xl space-y-4">
+              <p className="text-xs font-semibold tracking-wider text-[var(--brand-primary)] uppercase">
+                Giới thiệu Câu lạc bộ
+              </p>
+              <h1 className="text-3xl font-bold tracking-tight text-[#1E293B] sm:text-4xl">
+                {settings.heroTagline}
+              </h1>
+              <p className="text-base leading-relaxed text-[#475569] sm:text-lg">
+                {settings.missionText}
+              </p>
+              {settings.governingUnitText ? (
+                <p className="text-sm text-[#475569]">
+                  <span className="font-semibold text-[#1E293B]">Đơn vị chủ quản:</span>{' '}
+                  {settings.governingUnitText}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        {/* 3 Horizontal Bento Pillars */}
+        {settings.pillars.length > 0 ? (
+          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+            <div className="mb-6">
+              <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+                Ba trụ cột hoạt động
+              </h2>
+              <p className="mt-1 text-sm text-[#475569]">
+                Định hướng phát triển cân bằng giữa nền tảng học thuật, kỹ năng kỹ thuật và tinh
+                thần chia sẻ cộng đồng.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+              {settings.pillars.map((pillar, index) => (
+                <BentoCard key={`${pillar.title}-${index}`} surface="muted" hoverable={false} className="p-6">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-xs font-bold text-[var(--brand-primary-hover)]">
+                    0{index + 1}
+                  </span>
+                  <h3 className="mt-4 text-lg font-bold text-[#1E293B]">{pillar.title}</h3>
+                  {pillar.subtitle ? (
+                    <p className="mt-0.5 text-xs font-medium tracking-wide text-[var(--brand-primary)] uppercase">
+                      {pillar.subtitle}
+                    </p>
+                  ) : null}
+                  <p className="mt-3 text-sm leading-relaxed text-[#475569]">
+                    {pillar.description}
+                  </p>
+                </BentoCard>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Conditional Highlights */}
+        {highlights.length > 0 ? (
+          <section className="border-y border-[#E2E8F0] bg-[#F8FAFC]/60">
+            <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+              <h2 className="mb-5 text-xl font-bold tracking-tight text-[#1E293B]">
+                Dấu ấn hoạt động
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {highlights.map((item) => (
+                  <Link key={item.label} href={item.href} className="block">
+                    <BentoCard className="p-5">
+                      <p className="text-3xl font-bold text-[var(--brand-primary)]">{item.count}</p>
+                      <p className="mt-1 text-sm font-medium text-[#1E293B]">{item.label}</p>
+                    </BentoCard>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Org Structure */}
+        {nonEmptyOrgGroups.length > 0 ? (
+          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+            <div className="mb-8 flex items-center gap-2.5">
+              <Users className="h-6 w-6 text-[var(--brand-primary)]" aria-hidden="true" />
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+                  Cơ cấu tổ chức
+                </h2>
+                <p className="text-sm text-[#475569]">
+                  Đội ngũ Ban Chủ nhiệm, các ban chuyên môn và Ban Cố vấn đồng hành cùng UET AI.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-10">
+              {nonEmptyOrgGroups.map((group) => (
+                <div key={group.type} className="space-y-4">
+                  <div>
+                    <h3 className="text-lg font-bold text-[#1E293B]">{group.heading}</h3>
+                    <p className="text-sm text-[#475569]">{group.subtitle}</p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {group.members.map((person) => (
+                      <OrgMemberCard key={person.id} item={person} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* FAQ Accordion */}
+        {renderedFaqs.length > 0 ? (
+          <section className="border-t border-[#E2E8F0] bg-[#F8FAFC]/60">
+            <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+              <div className="mb-6 flex items-center gap-2.5">
+                <HelpCircle className="h-6 w-6 text-[var(--brand-primary)]" aria-hidden="true" />
+                <div>
+                  <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+                    Hỏi đáp định hướng
+                  </h2>
+                  <p className="text-sm text-[#475569]">
+                    Những câu hỏi thường gặp dành cho tân sinh viên và các bạn quan tâm đến UET AI.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {renderedFaqs.map((faq) => (
+                  <details
+                    key={faq.id}
+                    className="group rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] px-5 py-4"
+                  >
+                    <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[#1E293B]">
+                      <span>{faq.question}</span>
+                      <ChevronDown
+                        className="h-5 w-5 shrink-0 text-[#475569] transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <div
+                      className="mt-3 border-t border-[#E2E8F0] pt-3 text-sm leading-relaxed text-[#475569] [&_a]:font-medium [&_a]:text-[var(--brand-primary)] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5"
+                      dangerouslySetInnerHTML={{ __html: faq.rendered.html }}
+                    />
+                  </details>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Bottom CTA */}
+        {fanpageUrl || contactEmail ? (
+          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+            <BentoCard surface="muted" hoverable={false} className="p-6 sm:p-8">
+              <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+                <div className="max-w-xl space-y-2">
+                  <h2 className="text-xl font-bold text-[#1E293B]">
+                    Kết nối cùng Câu lạc bộ UET AI
+                  </h2>
+                  <p className="text-sm leading-relaxed text-[#475569]">
+                    Theo dõi thông tin tuyển thành viên, các buổi chia sẻ chuyên môn và liên hệ trao
+                    đổi học thuật hoặc hợp tác.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {fanpageUrl ? (
+                    <a
+                      href={fanpageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                    >
+                      <Share2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Fanpage CLB</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                  ) : null}
+
+                  {contactEmail ? (
+                    <a
+                      href={`mailto:${contactEmail}`}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-5 text-sm font-semibold text-[#1E293B] transition-colors hover:border-sky-200 hover:text-[var(--brand-primary)]"
+                    >
+                      <Mail className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+                      <span>{contactEmail}</span>
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            </BentoCard>
+          </section>
+        ) : null}
+      </main>
+
+      <SiteFooter settings={settings} />
+    </div>
+  );
+}

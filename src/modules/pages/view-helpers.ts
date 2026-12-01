@@ -1,0 +1,258 @@
+import type { MetadataRoute } from 'next';
+import { ALUMNI_DISABLED_CTA_MESSAGE, type CoreMemberSession } from '@/modules/auth/types';
+import type { ClubStat, PartnerRecord } from '@/modules/club/schemas';
+import type { EventFormat, EventLifecycleStatus, EventSummaryDto, EventVisibility } from '@/modules/events/types';
+import type { ProjectCategory, ProjectRecord } from '@/modules/projects/schemas';
+
+export const DEFAULT_APP_URL = 'http://localhost:3000';
+
+export const PROJECT_CATEGORY_LABELS: Record<ProjectCategory, string> = {
+  ai_project: 'Dự án AI',
+  research: 'Nghiên cứu',
+  award: 'Giải thưởng',
+  game: 'Trò chơi',
+};
+
+export const EVENT_FORMAT_LABELS: Record<EventFormat, string> = {
+  online: 'Trực tuyến',
+  offline: 'Trực tiếp',
+  hybrid: 'Kết hợp',
+};
+
+export type SitemapEventInput = {
+  slug: string;
+  visibility: EventVisibility;
+  lifecycleStatus: EventLifecycleStatus;
+  updatedAt?: string | null;
+};
+
+export type SitemapProjectInput = {
+  slug: string;
+  isPublished?: boolean;
+  updatedAt?: string | null;
+};
+
+export type EventCtaInput = {
+  slug: string;
+  visibility: EventVisibility;
+  lifecycleStatus: EventLifecycleStatus;
+  hasRegistrationUrl?: boolean;
+  registrationUrl?: string | null;
+};
+
+export type EventCtaState =
+  | { mode: 'active'; href: string }
+  | { mode: 'disabled'; notice: string }
+  | { mode: 'login'; href: string }
+  | { mode: 'hidden' };
+
+export type HomeSectionKey = 'stats' | 'events' | 'featuredProjects' | 'games' | 'partners';
+
+export type VisibleHomeBlocks = {
+  showStats: boolean;
+  showEvents: boolean;
+  showFeaturedProjects: boolean;
+  showGames: boolean;
+  showPartners: boolean;
+  visibleSections: HomeSectionKey[];
+};
+
+/**
+ * Resolves `NEXT_PUBLIC_APP_URL` without requiring runtime `.env` during offline builds.
+ */
+export function resolvePublicAppUrl(
+  rawUrl: string | undefined = process.env.NEXT_PUBLIC_APP_URL,
+): string {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return DEFAULT_APP_URL;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString().replace(/\/+$/, '');
+    }
+    return DEFAULT_APP_URL;
+  } catch {
+    return DEFAULT_APP_URL;
+  }
+}
+
+/**
+ * Sanitizes an external http(s) URL before rendering in anchor `href`.
+ */
+export function sanitizeExternalHttpUrl(rawUrl: string | null | undefined): string | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sanitizes a CTA target that may be a safe internal `/path` or an external `http(s)://` URL.
+ */
+export function sanitizeActionHref(rawUrl: string | null | undefined): string | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('\\')) {
+    return trimmed;
+  }
+  return sanitizeExternalHttpUrl(trimmed);
+}
+
+/**
+ * Builds public sitemap entries containing only the 5 public root routes,
+ * `public` (`open`/`ended`) events, and published projects. Never leaks `internal`
+ * events, drafts, `/quan-tri`, or `ADMIN_GATE_PATH`.
+ */
+export function buildPublicSitemapEntries(input: {
+  publicEvents: SitemapEventInput[];
+  projects: SitemapProjectInput[];
+  appUrl?: string;
+}): MetadataRoute.Sitemap {
+  const baseUrl = resolvePublicAppUrl(input.appUrl);
+
+  const staticRoutes: MetadataRoute.Sitemap = [
+    { url: baseUrl, changeFrequency: 'weekly', priority: 1 },
+    { url: `${baseUrl}/gioi-thieu`, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${baseUrl}/su-kien`, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${baseUrl}/du-an`, changeFrequency: 'weekly', priority: 0.9 },
+    { url: `${baseUrl}/doi-tac`, changeFrequency: 'monthly', priority: 0.7 },
+  ];
+
+  const eventEntries: MetadataRoute.Sitemap = input.publicEvents
+    .filter(
+      (event) =>
+        event.visibility === 'public' &&
+        (event.lifecycleStatus === 'open' || event.lifecycleStatus === 'ended'),
+    )
+    .map((event) => ({
+      url: `${baseUrl}/su-kien/${encodeURIComponent(event.slug)}`,
+      lastModified: event.updatedAt ? new Date(event.updatedAt) : undefined,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    }));
+
+  const projectEntries: MetadataRoute.Sitemap = input.projects
+    .filter((project) => project.isPublished !== false)
+    .map((project) => ({
+      url: `${baseUrl}/du-an/${encodeURIComponent(project.slug)}`,
+      lastModified: project.updatedAt ? new Date(project.updatedAt) : undefined,
+      changeFrequency: 'monthly' as const,
+      priority: 0.75,
+    }));
+
+  return [...staticRoutes, ...eventEntries, ...projectEntries];
+}
+
+/**
+ * Computes the registration CTA state for an event detail page based on
+ * event visibility, lifecycle status, registration link presence, and viewer session.
+ */
+export function buildEventCtaState(
+  event: EventCtaInput,
+  viewer: CoreMemberSession | null,
+): EventCtaState {
+  const hasRegUrl =
+    typeof event.hasRegistrationUrl === 'boolean'
+      ? event.hasRegistrationUrl
+      : Boolean(sanitizeExternalHttpUrl(event.registrationUrl));
+
+  if (event.lifecycleStatus !== 'open' || !hasRegUrl) {
+    return { mode: 'hidden' };
+  }
+
+  const registrationPath = `/dang-ky/${encodeURIComponent(event.slug)}`;
+
+  if (event.visibility === 'public') {
+    return { mode: 'active', href: registrationPath };
+  }
+
+  if (!viewer) {
+    const nextPath = `/su-kien/${encodeURIComponent(event.slug)}`;
+    return {
+      mode: 'login',
+      href: `/dang-nhap?next=${encodeURIComponent(nextPath)}`,
+    };
+  }
+
+  if (viewer.status === 'locked') {
+    return {
+      mode: 'disabled',
+      notice: 'Tài khoản thành viên đã bị khóa, vui lòng liên hệ BCN',
+    };
+  }
+
+  if (viewer.status === 'alumni') {
+    return {
+      mode: 'disabled',
+      notice: ALUMNI_DISABLED_CTA_MESSAGE,
+    };
+  }
+
+  return { mode: 'active', href: registrationPath };
+}
+
+/**
+ * Determines which Home Bento sections should be rendered (Conditional Rendering:
+ * sections with 0 active items are omitted completely).
+ */
+export function computeVisibleHomeBlocks(input: {
+  stats: ClubStat[];
+  events: EventSummaryDto[];
+  featuredProjects: ProjectRecord[];
+  games: ProjectRecord[];
+  partners: PartnerRecord[];
+}): VisibleHomeBlocks {
+  const showStats = input.stats.length > 0;
+  const showEvents = input.events.length > 0;
+  const showFeaturedProjects = input.featuredProjects.length > 0;
+  const showGames = input.games.length > 0;
+  const showPartners = input.partners.length > 0;
+
+  const visibleSections: HomeSectionKey[] = [];
+  if (showStats) visibleSections.push('stats');
+  if (showEvents) visibleSections.push('events');
+  if (showFeaturedProjects) visibleSections.push('featuredProjects');
+  if (showGames) visibleSections.push('games');
+  if (showPartners) visibleSections.push('partners');
+
+  return {
+    showStats,
+    showEvents,
+    showFeaturedProjects,
+    showGames,
+    showPartners,
+    visibleSections,
+  };
+}
+
+/**
+ * Formats an ISO timestamp into Vietnamese readable date/time in `Asia/Ho_Chi_Minh`.
+ */
+export function formatVietnamDateTime(iso: string | null | undefined): string | null {
+  if (!iso) {
+    return null;
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(date);
+}
