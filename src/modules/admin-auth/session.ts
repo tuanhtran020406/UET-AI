@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import { getServerEnv } from '@/lib/env';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export const ADMIN_SESSION_COOKIE_NAME = 'uet_ai_admin_session';
 const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 12;
@@ -69,7 +70,8 @@ export async function verifyAdminSessionToken(
 }
 
 /**
- * Reads and verifies the admin session cookie from the current Next.js request context.
+ * Reads and verifies the admin session cookie against live `admin_accounts` state
+ * so deactivated or deleted admin accounts are revoked immediately.
  */
 export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
   const cookieStore = await cookies();
@@ -77,7 +79,37 @@ export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
   if (!token) {
     return null;
   }
-  return verifyAdminSessionToken(token);
+
+  const claims = await verifyAdminSessionToken(token);
+  if (!claims) {
+    return null;
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from('admin_accounts')
+    .select('id, username, is_root, is_active')
+    .eq('id', claims.adminId)
+    .maybeSingle<{
+      id: string;
+      username: string;
+      is_root: boolean;
+      is_active: boolean;
+    }>();
+
+  if (error) {
+    throw new Error(`Failed to verify admin account session: ${error.message}`);
+  }
+
+  if (!data || !data.is_active) {
+    return null;
+  }
+
+  return {
+    adminId: data.id,
+    username: data.username,
+    isRoot: data.is_root,
+  };
 }
 
 /**

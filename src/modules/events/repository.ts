@@ -305,6 +305,8 @@ export function createSupabaseEventRepo(): EventRepo {
     eventId: string,
     resources: EventResourceCreateInput[],
   ): Promise<EventResource[]> {
+    const previousResources = await fetchResourcesForEvent(eventId);
+
     const { error: deleteError } = await supabase
       .from('event_resources')
       .delete()
@@ -334,6 +336,22 @@ export function createSupabaseEventRepo(): EventRepo {
       .order('sort_order', { ascending: true });
 
     if (insertError) {
+      if (previousResources.length > 0) {
+        const restoreRows = previousResources.map((res) => ({
+          id: res.id,
+          event_id: eventId,
+          title: res.title,
+          resource_type: res.resourceType,
+          url: res.url,
+          visibility: res.visibility,
+          sort_order: res.sortOrder,
+        }));
+        try {
+          await supabase.from('event_resources').insert(restoreRows);
+        } catch {
+          // Best-effort restore of previous resources when replacement insert fails
+        }
+      }
       throw new Error(`Không thể lưu tài nguyên sự kiện: ${insertError.message}`);
     }
 
@@ -867,6 +885,13 @@ export async function upsertEvent(
       throw new EventValidationError('Thời gian kết thúc phải sau thời gian bắt đầu');
     }
 
+    if (input.slug !== undefined && input.slug !== existing.slug) {
+      const conflict = await repo.findBySlug(input.slug);
+      if (conflict && conflict.id !== existing.id) {
+        throw new EventConflictError();
+      }
+    }
+
     const nextVisibility: EventVisibility = input.visibility ?? existing.visibility;
     let nextCoverImageUrl =
       input.coverImageUrl !== undefined ? input.coverImageUrl : existing.coverImageUrl;
@@ -880,6 +905,11 @@ export async function upsertEvent(
 
     const visibilityToggled = existing.visibility !== nextVisibility;
     const hasMismatchedRefs = hasOppositeBucketMediaRef(mediaRefs, nextVisibility);
+    let migrationRollback: {
+      refs: string[];
+      from: EventVisibility;
+      to: EventVisibility;
+    } | null = null;
 
     if (mediaRefs.length > 0 && (visibilityToggled || hasMismatchedRefs)) {
       const sourceVisibility: EventVisibility = visibilityToggled
@@ -894,6 +924,17 @@ export async function upsertEvent(
         nextVisibility,
         storageClient,
       );
+
+      const migratedTargetRefs = Object.entries(mapping)
+        .filter(([fromRef, toRef]) => fromRef !== toRef)
+        .map(([, toRef]) => toRef);
+      if (migratedTargetRefs.length > 0) {
+        migrationRollback = {
+          refs: migratedTargetRefs,
+          from: nextVisibility,
+          to: sourceVisibility,
+        };
+      }
 
       nextCoverImageUrl = mapMediaRef(nextCoverImageUrl, mapping);
       nextRecapGallery = nextRecapGallery.map((item) => mapping[item.trim()] ?? item);
@@ -918,6 +959,18 @@ export async function upsertEvent(
       }
       return updated;
     } catch (error) {
+      if (migrationRollback) {
+        try {
+          await migrateMediaVisibility(
+            migrationRollback.refs,
+            migrationRollback.from,
+            migrationRollback.to,
+            storageClient,
+          );
+        } catch {
+          // Best-effort rollback of migrated media when DB update fails
+        }
+      }
       if (error instanceof EventConflictError) {
         throw error;
       }
@@ -929,9 +982,19 @@ export async function upsertEvent(
   }
 
   const parsed = eventUpsertSchema.parse(input);
+  const existingBySlug = await repo.findBySlug(parsed.slug);
+  if (existingBySlug) {
+    throw new EventConflictError();
+  }
+
   let coverImageUrl = parsed.coverImageUrl ?? null;
   let recapGallery = parsed.recapGallery;
   const mediaRefs = [...(coverImageUrl ? [coverImageUrl] : []), ...recapGallery];
+  let createMigrationRollback: {
+    refs: string[];
+    from: EventVisibility;
+    to: EventVisibility;
+  } | null = null;
 
   if (mediaRefs.length > 0 && hasOppositeBucketMediaRef(mediaRefs, parsed.visibility)) {
     const fromVisibility: EventVisibility =
@@ -942,6 +1005,16 @@ export async function upsertEvent(
       parsed.visibility,
       storageClient,
     );
+    const migratedTargetRefs = Object.entries(mapping)
+      .filter(([fromRef, toRef]) => fromRef !== toRef)
+      .map(([, toRef]) => toRef);
+    if (migratedTargetRefs.length > 0) {
+      createMigrationRollback = {
+        refs: migratedTargetRefs,
+        from: parsed.visibility,
+        to: fromVisibility,
+      };
+    }
     coverImageUrl = mapMediaRef(coverImageUrl, mapping);
     recapGallery = recapGallery.map((item) => mapping[item.trim()] ?? item);
   }
@@ -974,6 +1047,18 @@ export async function upsertEvent(
   try {
     return await repo.create(createPayload);
   } catch (error) {
+    if (createMigrationRollback) {
+      try {
+        await migrateMediaVisibility(
+          createMigrationRollback.refs,
+          createMigrationRollback.from,
+          createMigrationRollback.to,
+          storageClient,
+        );
+      } catch {
+        // Best-effort rollback of migrated media when DB create fails
+      }
+    }
     if (error instanceof EventConflictError) {
       throw error;
     }

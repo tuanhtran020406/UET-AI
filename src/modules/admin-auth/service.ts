@@ -438,11 +438,16 @@ export function createAdminAuthService(
       newPassword: string;
       rateLimitKey?: string;
       loginRateLimitKey?: string;
+      clientIp?: string;
     }): Promise<{ recovered: true; adminId: string }> {
       const root = await repo.findRootAdmin();
+      const normalizedIp = input.clientIp?.trim();
+      const recoveryUsernameKey = (root?.username ?? input.username ?? 'root').trim().toLowerCase();
       const recoveryLimitKey =
         input.rateLimitKey ??
-        `recovery:${(root?.username ?? input.username ?? 'root').trim().toLowerCase()}`;
+        (normalizedIp
+          ? `recovery:${normalizedIp}:${recoveryUsernameKey}`
+          : `recovery:${recoveryUsernameKey}`);
       const rateStatus = rateLimiter.check(recoveryLimitKey);
       if (!rateStatus.allowed) {
         throw new AdminAuthError(
@@ -528,7 +533,12 @@ export function createAdminAuthService(
       });
 
       rateLimiter.reset(recoveryLimitKey);
-      rateLimiter.reset(input.loginRateLimitKey ?? root.username.toLowerCase());
+      const resolvedLoginKey =
+        input.loginRateLimitKey ??
+        (normalizedIp
+          ? `login:${normalizedIp}:${root.username.toLowerCase()}`
+          : root.username.toLowerCase());
+      rateLimiter.reset(resolvedLoginKey);
 
       return { recovered: true, adminId: root.id };
     },

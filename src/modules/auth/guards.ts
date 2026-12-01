@@ -1,3 +1,4 @@
+import { createSupabaseAdminAccountRepo } from '@/modules/admin-auth/service';
 import { getCoreAdminSession } from '@/modules/admin-auth/session';
 import { getCoreMemberSession } from '@/modules/auth/member-session';
 import {
@@ -123,16 +124,48 @@ export function assertRootAdmin(admin: CoreAdminSession | null | undefined): Cor
   return verifiedAdmin;
 }
 
+async function resolveVerifiedAdminSession(): Promise<{
+  admin: CoreAdminSession | null;
+  revoked: boolean;
+}> {
+  const session = await getCoreAdminSession();
+  if (!session) {
+    return { admin: null, revoked: false };
+  }
+
+  const account = await createSupabaseAdminAccountRepo().findById(session.adminId);
+  if (!account || !account.isActive) {
+    return { admin: null, revoked: true };
+  }
+
+  return {
+    admin: {
+      adminId: account.id,
+      username: account.username,
+      isRoot: account.isRoot,
+    },
+    revoked: false,
+  };
+}
+
 /**
- * Request-scoped guard allowing non-locked members (`active`/`alumni`) or admins.
+ * Request-scoped guard allowing non-locked members (`active`/`alumni`) or active admins.
  */
 export async function requireInternalViewer(): Promise<InternalViewer> {
-  const admin = await getCoreAdminSession();
+  const { admin, revoked } = await resolveVerifiedAdminSession();
   if (admin) {
     return assertInternalViewer({ admin });
   }
 
   const member = await getCoreMemberSession();
+  if (revoked && !member) {
+    throw new AuthError(
+      'Tài khoản quản trị không tồn tại hoặc đã bị vô hiệu hóa',
+      401,
+      'INACTIVE_ADMIN',
+    );
+  }
+
   return assertInternalViewer({ member, admin: null });
 }
 
@@ -145,30 +178,54 @@ export async function requireActiveMember(): Promise<CoreMemberSession> {
 }
 
 /**
- * Request-scoped guard allowing only `active` editors or admins.
+ * Request-scoped guard allowing only `active` editors or active admins.
  */
 export async function requireEditorOrAdmin(): Promise<InternalViewer> {
-  const admin = await getCoreAdminSession();
+  const { admin, revoked } = await resolveVerifiedAdminSession();
   if (admin) {
     return assertEditorOrAdmin({ admin });
   }
 
   const member = await getCoreMemberSession();
+  if (revoked && !member) {
+    throw new AuthError(
+      'Tài khoản quản trị không tồn tại hoặc đã bị vô hiệu hóa',
+      401,
+      'INACTIVE_ADMIN',
+    );
+  }
+
   return assertEditorOrAdmin({ member, admin: null });
 }
 
 /**
- * Request-scoped guard allowing any authenticated Hidden Admin Gate session.
+ * Request-scoped guard allowing any active authenticated Hidden Admin Gate session.
  */
 export async function requireAdmin(): Promise<CoreAdminSession> {
-  const admin = await getCoreAdminSession();
+  const { admin, revoked } = await resolveVerifiedAdminSession();
+  if (revoked) {
+    throw new AuthError(
+      'Tài khoản quản trị không tồn tại hoặc đã bị vô hiệu hóa',
+      401,
+      'INACTIVE_ADMIN',
+    );
+  }
+
   return assertAdmin(admin);
 }
 
 /**
- * Request-scoped guard allowing only the Root Admin session.
+ * Request-scoped guard allowing only the active Root Admin session.
  */
 export async function requireRootAdmin(): Promise<CoreAdminSession> {
-  const admin = await getCoreAdminSession();
+  const { admin, revoked } = await resolveVerifiedAdminSession();
+  if (revoked) {
+    throw new AuthError(
+      'Tài khoản quản trị không tồn tại hoặc đã bị vô hiệu hóa',
+      401,
+      'INACTIVE_ADMIN',
+    );
+  }
+
   return assertRootAdmin(admin);
 }

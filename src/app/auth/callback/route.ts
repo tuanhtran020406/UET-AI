@@ -35,8 +35,9 @@ export async function GET(request: Request): Promise<NextResponse> {
   try {
     const email = data.user.email;
     const isUnverifiedEmail =
-      data.user.email_confirmed_at == null &&
-      data.user.user_metadata?.email_verified !== true;
+      data.user.user_metadata?.email_verified === false ||
+      (data.user.email_confirmed_at == null &&
+        data.user.user_metadata?.email_verified !== true);
 
     if (!email || isUnverifiedEmail) {
       await supabase.auth.signOut().catch(() => undefined);

@@ -43,6 +43,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { buildGoogleCalendarUrl } from '@/modules/events/calendar';
 import { buildDynamicQrUrl, generateQrPngBuffer, generateQrSvg } from '@/modules/events/qr';
 import {
+  EventConflictError,
   EventValidationError,
   createSupabaseEventRepo,
   deleteEvent,
@@ -741,6 +742,78 @@ describe('upsertEvent media visibility migration', () => {
     ]);
     expect(reverted.updatedByLabel).toContain('rootadmin');
   });
+
+  it('does not migrate or delete source bucket files when upsertEvent fails slug-uniqueness check', async () => {
+    const existing = makeEventRecord({
+      id: 'evt-1',
+      slug: 'original-slug',
+      visibility: 'public',
+      coverImageUrl: `${PUBLIC_MEDIA_PREFIX}events/cover-orig.webp`,
+      recapGallery: [`${PUBLIC_MEDIA_PREFIX}recaps/gallery-orig.webp`],
+    });
+    const conflicting = makeEventRecord({
+      id: 'evt-2',
+      slug: 'taken-slug',
+      visibility: 'public',
+    });
+
+    const repo = createInMemoryEventRepo([existing, conflicting]);
+    const storage = createInMemoryStorageMock({
+      publicFiles: {
+        'events/cover-orig.webp': Buffer.from('cover-orig'),
+        'recaps/gallery-orig.webp': Buffer.from('gallery-orig'),
+      },
+    });
+
+    await expect(
+      upsertEvent(
+        { id: 'evt-1', slug: 'taken-slug', visibility: 'internal' },
+        { kind: 'admin', admin: { adminId: 'admin-1', username: 'rootadmin', isRoot: true } },
+        { repo, storageClient: storage.client },
+      ),
+    ).rejects.toThrow(EventConflictError);
+
+    expect(storage.buckets['public-media'].has('events/cover-orig.webp')).toBe(true);
+    expect(storage.buckets['public-media'].has('recaps/gallery-orig.webp')).toBe(true);
+    expect(storage.buckets['internal-media'].size).toBe(0);
+  });
+
+  it('rolls back migrated media to original bucket when repo.update throws after migration', async () => {
+    const existing = makeEventRecord({
+      id: 'evt-rollback',
+      slug: 'rollback-slug',
+      visibility: 'public',
+      coverImageUrl: `${PUBLIC_MEDIA_PREFIX}events/cover-rb.webp`,
+      recapGallery: [`${PUBLIC_MEDIA_PREFIX}recaps/gallery-rb.webp`],
+    });
+
+    const baseRepo = createInMemoryEventRepo([existing]);
+    const failingRepo: EventRepo = {
+      ...baseRepo,
+      async update() {
+        throw new Error('Simulated DB failure after media migration');
+      },
+    };
+    const storage = createInMemoryStorageMock({
+      publicFiles: {
+        'events/cover-rb.webp': Buffer.from('cover-rb'),
+        'recaps/gallery-rb.webp': Buffer.from('gallery-rb'),
+      },
+    });
+
+    await expect(
+      upsertEvent(
+        { id: 'evt-rollback', visibility: 'internal' },
+        { kind: 'admin', admin: { adminId: 'admin-1', username: 'rootadmin', isRoot: true } },
+        { repo: failingRepo, storageClient: storage.client },
+      ),
+    ).rejects.toThrow('Simulated DB failure after media migration');
+
+    expect(storage.buckets['public-media'].has('events/cover-rb.webp')).toBe(true);
+    expect(storage.buckets['public-media'].has('recaps/gallery-rb.webp')).toBe(true);
+    expect(storage.buckets['internal-media'].has('events/cover-rb.webp')).toBe(false);
+    expect(storage.buckets['internal-media'].has('recaps/gallery-rb.webp')).toBe(false);
+  });
 });
 
 describe('QR and Google Calendar generators', () => {
@@ -1211,6 +1284,125 @@ describe('API route handlers and /dang-ky/[slug] redirect route', () => {
     // Original dates remain intact
     expect(repo.events[0]?.startAt).toBe('2026-06-10T09:00:00.000Z');
     expect(repo.events[0]?.endAt).toBe('2026-06-10T11:00:00.000Z');
+  });
+
+  it('createSupabaseEventRepo().update restores previous event_resources rows if replacement insert fails', async () => {
+    const eventRow = toDbRow(
+      makeEventRecord({
+        id: 'evt-res-rb',
+        slug: 'resource-rollback',
+      }),
+    );
+    let storedResources = [
+      {
+        id: 'res-old-1',
+        event_id: 'evt-res-rb',
+        title: 'Old Drive Slides',
+        resource_type: 'slides',
+        url: 'https://drive.google.com/file/d/old-1',
+        visibility: 'public',
+        sort_order: 0,
+      },
+    ];
+    let insertAttempt = 0;
+
+    createSupabaseAdminClientMock.mockReturnValue({
+      from(table: string) {
+        if (table === 'events') {
+          return {
+            update() {
+              return {
+                eq() {
+                  return {
+                    select() {
+                      return {
+                        maybeSingle() {
+                          return Promise.resolve({ data: eventRow, error: null });
+                        },
+                      };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        }
+
+        if (table === 'event_resources') {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    order() {
+                      return Promise.resolve({ data: [...storedResources], error: null });
+                    },
+                  };
+                },
+              };
+            },
+            delete() {
+              return {
+                eq() {
+                  storedResources = [];
+                  return Promise.resolve({ error: null });
+                },
+              };
+            },
+            insert(rows: Array<Record<string, unknown>>) {
+              insertAttempt += 1;
+              if (insertAttempt === 1) {
+                return {
+                  select() {
+                    return {
+                      order() {
+                        return Promise.resolve({
+                          data: null,
+                          error: { message: 'constraint violation' },
+                        });
+                      },
+                    };
+                  },
+                };
+              }
+              // Second insert is the rollback restore
+              storedResources = rows as typeof storedResources;
+              return Promise.resolve({ error: null });
+            },
+          };
+        }
+
+        throw new Error(`Unexpected table ${table}`);
+      },
+    });
+
+    const supabaseRepo = createSupabaseEventRepo();
+    await expect(
+      supabaseRepo.update('evt-res-rb', {
+        title: 'Updated Title',
+        resources: [
+          {
+            title: 'New Slides',
+            resourceType: 'slides',
+            url: 'https://drive.google.com/file/d/new-1',
+            visibility: 'public',
+          },
+        ],
+      }),
+    ).rejects.toThrow('Không thể lưu tài nguyên sự kiện: constraint violation');
+
+    expect(insertAttempt).toBe(2);
+    expect(storedResources).toEqual([
+      {
+        id: 'res-old-1',
+        event_id: 'evt-res-rb',
+        title: 'Old Drive Slides',
+        resource_type: 'slides',
+        url: 'https://drive.google.com/file/d/old-1',
+        visibility: 'public',
+        sort_order: 0,
+      },
+    ]);
   });
 });
 

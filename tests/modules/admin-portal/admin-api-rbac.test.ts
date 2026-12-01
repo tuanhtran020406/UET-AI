@@ -611,6 +611,129 @@ describe('Admin Auth Login & Recovery API', () => {
     expect(limitRes.status).toBe(429);
   });
 
+  it('POST /api/admin/auth/recovery clears login 429 lockout for rootadmin even when optional username is omitted', async () => {
+    const actualService = await vi.importActual<typeof import('@/modules/admin-auth/service')>(
+      '@/modules/admin-auth/service',
+    );
+    const { generateRecoveryCodes, hashSecret, normalizeSecurityAnswer } = await import(
+      '@/modules/admin-auth/crypto'
+    );
+
+    const clientIp = '198.51.100.88';
+    const limiter = actualService.getDefaultAdminRateLimiter();
+    limiter.reset(`login:${clientIp}:rootadmin`);
+    limiter.reset(`recovery:${clientIp}:rootadmin`);
+
+    const passwordHash = await hashSecret('InitialRootPass!2026');
+    const generated = await generateRecoveryCodes(2);
+    const rootAccount = {
+      id: 'root-1',
+      username: 'rootadmin',
+      passwordHash,
+      isRoot: true,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: [
+        { question: 'Q1', answerHash: await hashSecret(normalizeSecurityAnswer('ans1')) },
+        { question: 'Q2', answerHash: await hashSecret(normalizeSecurityAnswer('ans2')) },
+        { question: 'Q3', answerHash: await hashSecret(normalizeSecurityAnswer('ans3')) },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const recoveryCodes = generated.hashes.map((codeHash, i) => ({
+      id: `rc-${i}`,
+      adminId: 'root-1',
+      codeHash,
+      usedAt: null as string | null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }));
+
+    const inMemoryRepo = {
+      findByUsername: vi.fn(async (username: string) =>
+        username === rootAccount.username ? rootAccount : null,
+      ),
+      findById: vi.fn(async (id: string) => (id === rootAccount.id ? rootAccount : null)),
+      findRootAdmin: vi.fn(async () => rootAccount),
+      listAdmins: vi.fn(async () => [rootAccount]),
+      createAdmin: vi.fn(),
+      updateAdmin: vi.fn(async (_id: string, patch: Record<string, unknown>) => {
+        Object.assign(rootAccount, patch);
+        return rootAccount;
+      }),
+      deleteAdmin: vi.fn(),
+      listUnusedRecoveryCodes: vi.fn(async () =>
+        recoveryCodes.filter((c) => c.usedAt === null),
+      ),
+      markRecoveryCodeUsed: vi.fn(async (codeId: string, usedAt: string) => {
+        const match = recoveryCodes.find((c) => c.id === codeId && c.usedAt === null);
+        if (!match) return false;
+        match.usedAt = usedAt;
+        return true;
+      }),
+      replaceRecoveryCodes: vi.fn(),
+    };
+
+    mockCreateSupabaseAdminAccountRepo.mockReturnValue(inMemoryRepo as never);
+    mockCreateAdminAuthService.mockImplementation(
+      ((repo: Parameters<typeof actualService.createAdminAuthService>[0]) =>
+        actualService.createAdminAuthService(repo)) as unknown as () => typeof mockAdminAuthService,
+    );
+    mockCreateAdminSessionToken.mockResolvedValue('recovered-jwt');
+
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const failRes = await loginAdmin(
+          new Request('https://uet-ai.vn/api/admin/auth/login', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': clientIp },
+            body: JSON.stringify({ username: 'rootadmin', password: 'WrongPassword' }),
+          }),
+        );
+        expect(failRes.status).toBe(401);
+      }
+
+      const lockedRes = await loginAdmin(
+        new Request('https://uet-ai.vn/api/admin/auth/login', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': clientIp },
+          body: JSON.stringify({ username: 'rootadmin', password: 'InitialRootPass!2026' }),
+        }),
+      );
+      expect(lockedRes.status).toBe(429);
+
+      // Recover with username omitted
+      const recoverRes = await recoverAdmin(
+        new Request('https://uet-ai.vn/api/admin/auth/recovery', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': clientIp },
+          body: JSON.stringify({
+            securityAnswers: ['ans1', 'ans2', 'ans3'],
+            recoveryCode: generated.plainCodes[0],
+            newPassword: 'HandoverNewPass!2027',
+          }),
+        }),
+      );
+      expect(recoverRes.status).toBe(200);
+
+      // Immediate login as rootadmin succeeds without 429
+      const loginAfterRecover = await loginAdmin(
+        new Request('https://uet-ai.vn/api/admin/auth/login', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': clientIp },
+          body: JSON.stringify({ username: 'rootadmin', password: 'HandoverNewPass!2027' }),
+        }),
+      );
+      expect(loginAfterRecover.status).toBe(200);
+    } finally {
+      limiter.reset(`login:${clientIp}:rootadmin`);
+      limiter.reset(`recovery:${clientIp}:rootadmin`);
+      mockCreateSupabaseAdminAccountRepo.mockImplementation(() => mockAdminAccountRepo);
+      mockCreateAdminAuthService.mockImplementation(() => mockAdminAuthService);
+    }
+  });
+
   it('POST /api/admin/auth/logout clears admin cookie and POST /api/admin/auth/security enforces admin/root guards', async () => {
     const logoutRes = await logoutAdmin();
     expect(logoutRes.status).toBe(200);

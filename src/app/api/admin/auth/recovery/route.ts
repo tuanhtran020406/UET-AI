@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const clientIp = extractClientIp(request);
-    const usernameKey = (parsed.data.username ?? 'root').toLowerCase();
+    const usernameKey = parsed.data.username?.toLowerCase();
 
     const service = createAdminAuthService(createSupabaseAdminAccountRepo());
     const result = await service.recoverRootAdminPassword({
@@ -51,8 +51,14 @@ export async function POST(request: Request): Promise<NextResponse> {
       securityAnswers: parsed.data.securityAnswers,
       recoveryCode: parsed.data.recoveryCode,
       newPassword: parsed.data.newPassword,
-      rateLimitKey: `recovery:${clientIp}:${usernameKey}`,
-      loginRateLimitKey: `login:${clientIp}:${usernameKey}`,
+      ...(usernameKey
+        ? {
+            rateLimitKey: `recovery:${clientIp}:${usernameKey}`,
+            loginRateLimitKey: `login:${clientIp}:${usernameKey}`,
+          }
+        : {
+            clientIp,
+          }),
     });
 
     return NextResponse.json(

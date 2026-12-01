@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockSupabaseServer, mockSupabaseAdmin, mockGetCoreAdminSession } = vi.hoisted(() => ({
+const {
+  mockSupabaseServer,
+  mockSupabaseAdmin,
+  mockGetCoreAdminSession,
+  mockCookiesGet,
+} = vi.hoisted(() => ({
   mockSupabaseServer: {
     auth: {
       exchangeCodeForSession: vi.fn(),
@@ -12,6 +17,13 @@ const { mockSupabaseServer, mockSupabaseAdmin, mockGetCoreAdminSession } = vi.ho
     from: vi.fn(),
   },
   mockGetCoreAdminSession: vi.fn(),
+  mockCookiesGet: vi.fn(),
+}));
+
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({
+    get: mockCookiesGet,
+  })),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -26,6 +38,7 @@ vi.mock('@/modules/admin-auth/session', () => ({
   getCoreAdminSession: mockGetCoreAdminSession,
 }));
 
+import { POST as adminSyncPost } from '@/app/api/admin/whitelist/sync/route';
 import { POST as logoutPost } from '@/app/api/auth/logout/route';
 import { GET as callbackGet } from '@/app/auth/callback/route';
 import {
@@ -35,7 +48,10 @@ import {
   assertEditorOrAdmin,
   assertInternalViewer,
   assertRootAdmin,
+  requireAdmin,
   requireEditorOrAdmin,
+  requireInternalViewer,
+  requireRootAdmin,
 } from '@/modules/auth/guards';
 import {
   getCoreMemberSession,
@@ -536,6 +552,265 @@ describe('OAuth callback, live member session, and logout route', () => {
     expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('OAuth callback rejects user_metadata.email_verified === false even when email_confirmed_at is set', async () => {
+    mockSupabaseServer.auth.exchangeCodeForSession.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'auth-unverified',
+          email: 'member@vnu.edu.vn',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+          user_metadata: { email_verified: false },
+        },
+      },
+      error: null,
+    });
+
+    const res = await callbackGet(
+      new Request('https://uet-ai.vn/auth/callback?code=abc&next=/su-kien'),
+    );
+    expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('location')).toBe(
+      'https://uet-ai.vn/dang-nhap?error=not_whitelisted',
+    );
+    expect(mockSupabaseAdmin.from).not.toHaveBeenCalled();
+  });
+
+  it('getCoreMemberSession returns null when findByEmail fallback matches a row bound to a different auth_user_id', async () => {
+    mockSupabaseServer.auth.getUser.mockResolvedValueOnce({
+      data: { user: { id: 'auth-attacker', email: 'member@vnu.edu.vn' } },
+      error: null,
+    });
+
+    createAdminMembersTableMock({
+      byAuthUserId: null,
+      byEmail: {
+        id: 'member-1',
+        auth_user_id: 'auth-original-owner',
+        email: 'member@vnu.edu.vn',
+        full_name: 'Original Owner',
+        role: 'editor',
+        status: 'active',
+        is_bcn: true,
+        position_label: null,
+      },
+    });
+
+    const session = await getCoreMemberSession();
+    expect(session).toBeNull();
+  });
+});
+
+function createAdminAccountsTableMock(accountRow: Record<string, unknown> | null, memberRow: Record<string, unknown> | null = null) {
+  mockSupabaseAdmin.from.mockImplementation((table: string) => {
+    if (table === 'admin_accounts') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({
+              data: accountRow,
+              error: null,
+            })),
+          })),
+        })),
+      };
+    }
+
+    if (table === 'members') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({
+              data: memberRow,
+              error: null,
+            })),
+          })),
+        })),
+      };
+    }
+
+    throw new Error(`Unexpected table ${table}`);
+  });
+}
+
+describe('Revoked / deactivated Sub-admin JWT enforcement across guards, session, and whitelist sync', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetCoreAdminSession.mockResolvedValue(null);
+    mockSupabaseServer.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+    process.env.NEXT_PUBLIC_APP_URL = 'https://uet-ai.vn';
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://demo.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
+    process.env.ADMIN_GATE_PATH = '/system-gate-admin';
+    process.env.ADMIN_SESSION_SECRET = 'session-secret-at-least-32-chars-long-123';
+    process.env.ADMIN_TOTP_ENCRYPTION_KEY = 'totp-encryption-key-at-least-32-chars-456';
+    process.env.CRON_SECRET = 'cron-secret-at-least-16';
+  });
+
+  it('real getCoreAdminSession returns null for deactivated or deleted Sub-admin JWTs and syncs live DB fields when active', async () => {
+    const actualSession = await vi.importActual<typeof import('@/modules/admin-auth/session')>(
+      '@/modules/admin-auth/session',
+    );
+    const token = await actualSession.createAdminSessionToken({
+      adminId: 'sub-1',
+      username: 'old-sub-name',
+      isRoot: true,
+    });
+    mockCookiesGet.mockReturnValue({ value: token });
+
+    // 1. Deactivated in DB -> null
+    createAdminAccountsTableMock({
+      id: 'sub-1',
+      username: 'subadmin1',
+      is_root: false,
+      is_active: false,
+    });
+    expect(await actualSession.getCoreAdminSession()).toBeNull();
+
+    // 2. Deleted in DB -> null
+    createAdminAccountsTableMock(null);
+    expect(await actualSession.getCoreAdminSession()).toBeNull();
+
+    // 3. Active in DB -> returns live username and isRoot from DB
+    createAdminAccountsTableMock({
+      id: 'sub-1',
+      username: 'subadmin1',
+      is_root: false,
+      is_active: true,
+    });
+    expect(await actualSession.getCoreAdminSession()).toEqual({
+      adminId: 'sub-1',
+      username: 'subadmin1',
+      isRoot: false,
+    });
+  });
+
+  it('rejects deactivated and deleted Sub-admin sessions on requireAdmin, requireRootAdmin, requireEditorOrAdmin, requireInternalViewer, and POST /api/admin/whitelist/sync', async () => {
+    const staleSubAdmin: CoreAdminSession = {
+      adminId: 'sub-revoked',
+      username: 'subrevoked',
+      isRoot: true,
+    };
+
+    for (const dbRow of [
+      {
+        id: 'sub-revoked',
+        username: 'subrevoked',
+        password_hash: 'hash',
+        is_root: false,
+        is_active: false,
+        totp_secret_encrypted: null,
+        totp_enabled: false,
+        security_questions_json: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+      null,
+    ]) {
+      mockGetCoreAdminSession.mockResolvedValue(staleSubAdmin);
+      mockSupabaseServer.auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+      createAdminAccountsTableMock(dbRow, null);
+
+      await expect(requireAdmin()).rejects.toMatchObject({
+        status: 401,
+        code: 'INACTIVE_ADMIN',
+      });
+      await expect(requireRootAdmin()).rejects.toMatchObject({
+        status: 401,
+        code: 'INACTIVE_ADMIN',
+      });
+      await expect(requireEditorOrAdmin()).rejects.toMatchObject({
+        status: 401,
+        code: 'INACTIVE_ADMIN',
+      });
+      await expect(requireInternalViewer()).rejects.toMatchObject({
+        status: 401,
+        code: 'INACTIVE_ADMIN',
+      });
+
+      const syncRes = await adminSyncPost();
+      expect(syncRes.status).toBe(401);
+      expect(await syncRes.json()).toMatchObject({
+        ok: false,
+        code: 'INACTIVE_ADMIN',
+      });
+    }
+  });
+
+  it('never grants admin access on revoked admin cookie when member session exists; allows only if independent valid member/editor session passes', async () => {
+    mockGetCoreAdminSession.mockResolvedValue({
+      adminId: 'sub-revoked',
+      username: 'subrevoked',
+      isRoot: false,
+    });
+
+    // Independent active regular member: allowed by requireInternalViewer as member, rejected (403) by requireEditorOrAdmin
+    mockSupabaseServer.auth.getUser.mockResolvedValue({
+      data: { user: { id: 'auth-member', email: 'member@vnu.edu.vn' } },
+      error: null,
+    });
+    createAdminAccountsTableMock(null, {
+      id: 'member-1',
+      auth_user_id: 'auth-member',
+      email: 'member@vnu.edu.vn',
+      full_name: 'Regular Member',
+      role: 'member',
+      status: 'active',
+      is_bcn: false,
+      position_label: null,
+    });
+
+    const viewer = await requireInternalViewer();
+    expect(viewer.kind).toBe('member');
+    await expect(requireEditorOrAdmin()).rejects.toMatchObject({
+      status: 403,
+      code: 'EDITOR_REQUIRED',
+    });
+
+    // Independent active editor: allowed as member (never admin)
+    createAdminAccountsTableMock(null, {
+      id: 'editor-1',
+      auth_user_id: 'auth-member',
+      email: 'editor@vnu.edu.vn',
+      full_name: 'Active Editor',
+      role: 'editor',
+      status: 'active',
+      is_bcn: false,
+      position_label: null,
+    });
+
+    const editorViewer = await requireEditorOrAdmin();
+    expect(editorViewer.kind).toBe('member');
+    if (editorViewer.kind === 'member') {
+      expect(editorViewer.member.userId).toBe('editor-1');
+    }
+  });
+
+  it('syncs isRoot from live DB record on requireRootAdmin even if JWT claims isRoot: true', async () => {
+    mockGetCoreAdminSession.mockResolvedValue({
+      adminId: 'sub-active',
+      username: 'subactive',
+      isRoot: true,
+    });
+    createAdminAccountsTableMock({
+      id: 'sub-active',
+      username: 'subactive',
+      password_hash: 'hash',
+      is_root: false,
+      is_active: true,
+      totp_secret_encrypted: null,
+      totp_enabled: false,
+      security_questions_json: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    });
+
+    await expect(requireRootAdmin()).rejects.toMatchObject({
+      status: 403,
+      code: 'ROOT_ADMIN_REQUIRED',
+    });
   });
 });
 

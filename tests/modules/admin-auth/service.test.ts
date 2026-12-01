@@ -576,6 +576,72 @@ describe('AdminAuthService', () => {
     });
   });
 
+  it('resets IP-scoped login lockout after Root recovery when optional username is omitted and clientIp is provided', async () => {
+    const now = new Date().toISOString();
+    const repo = createFakeAdminRepo({
+      accounts: [
+        {
+          id: 'root-1',
+          username: 'rootadmin',
+          passwordHash: rootPasswordHash,
+          isRoot: true,
+          isActive: true,
+          totpEnabled: true,
+          totpSecretEncrypted: encryptTotpSecret(totpSecret, TOTP_KEY),
+          securityQuestions,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      recoveryCodes: recoveryHashes.map((codeHash, i) => ({
+        id: `code-${i}`,
+        adminId: 'root-1',
+        codeHash,
+        usedAt: null,
+        createdAt: now,
+      })),
+    });
+    const service = createAdminAuthService(repo, createInMemoryRateLimiter({ maxAttempts: 5 }));
+    const loginRateLimitKey = 'login:203.0.113.55:rootadmin';
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(
+        service.authenticateAdmin({
+          username: 'rootadmin',
+          password: 'WrongPassword',
+          rateLimitKey: loginRateLimitKey,
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    }
+    await expect(
+      service.authenticateAdmin({
+        username: 'rootadmin',
+        password: 'RootPass!2026',
+        totpCode: authenticator.generate(totpSecret),
+        rateLimitKey: loginRateLimitKey,
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+
+    await service.recoverRootAdminPassword({
+      username: undefined,
+      securityAnswers: ['dai hoc cong nghe', '2024', 'uet ai'],
+      recoveryCode: recoveryPlainCodes[0],
+      newPassword: 'RecoveredPass!2027',
+      clientIp: '203.0.113.55',
+    });
+
+    const session = await service.authenticateAdmin({
+      username: 'rootadmin',
+      password: 'RecoveredPass!2027',
+      rateLimitKey: loginRateLimitKey,
+    });
+    expect(session).toEqual({
+      adminId: 'root-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+  });
+
   it('shares the default rate limiter across createAdminAuthService(repo) calls', async () => {
     const now = new Date().toISOString();
     const uniqueUsername = 'shared-limiter-root';

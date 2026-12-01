@@ -80,7 +80,7 @@ export async function requireAdminApiSession(): Promise<CoreAdminSession> {
   try {
     admin = await requireAdmin();
   } catch (error) {
-    if (error instanceof AuthError && error.status === 401) {
+    if (error instanceof AuthError && error.status === 401 && error.code !== 'INACTIVE_ADMIN') {
       const member = await getCoreMemberSession().catch(() => null);
       if (member) {
         throw new AuthError(
@@ -102,7 +102,11 @@ export async function requireAdminApiSession(): Promise<CoreAdminSession> {
     );
   }
 
-  return admin;
+  return {
+    adminId: account.id,
+    username: account.username,
+    isRoot: account.isRoot,
+  };
 }
 
 export type AdminMemberRecord = {

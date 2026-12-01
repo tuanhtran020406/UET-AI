@@ -189,7 +189,11 @@ export async function getCoreMemberSession(): Promise<CoreMemberSession | null> 
   let record = await repo.findByAuthUserId?.(user.id);
 
   if (!record && user.email) {
-    record = await repo.findByEmail(normalizeMemberEmail(user.email));
+    const byEmail = await repo.findByEmail(normalizeMemberEmail(user.email));
+    if (byEmail && byEmail.authUserId && byEmail.authUserId !== user.id) {
+      return null;
+    }
+    record = byEmail;
   }
 
   if (!record) {
