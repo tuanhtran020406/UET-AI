@@ -11,6 +11,7 @@ import { createInMemoryRateLimiter } from '@/modules/admin-auth/rate-limit';
 import {
   AdminAuthError,
   createAdminAuthService,
+  getDefaultAdminRateLimiter,
   type AdminAccountRecord,
   type AdminAccountRepo,
   type AdminRecoveryCodeRecord,
@@ -463,5 +464,160 @@ describe('AdminAuthService', () => {
       currentPassword: 'FinalPass!2028',
     });
     expect(disabled.totpEnabled).toBe(false);
+  });
+
+  it('rate-limits recoverRootAdminPassword after 5 failed attempts', async () => {
+    const now = new Date().toISOString();
+    const repo = createFakeAdminRepo({
+      accounts: [
+        {
+          id: 'root-1',
+          username: 'rootadmin',
+          passwordHash: rootPasswordHash,
+          isRoot: true,
+          isActive: true,
+          totpEnabled: false,
+          totpSecretEncrypted: null,
+          securityQuestions,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      recoveryCodes: recoveryHashes.map((codeHash, i) => ({
+        id: `code-${i}`,
+        adminId: 'root-1',
+        codeHash,
+        usedAt: null,
+        createdAt: now,
+      })),
+    });
+    const service = createAdminAuthService(repo, createInMemoryRateLimiter({ maxAttempts: 5 }));
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(
+        service.recoverRootAdminPassword({
+          securityAnswers: ['wrong', '2024', 'uet ai'],
+          recoveryCode: recoveryPlainCodes[0],
+          newPassword: 'NewRootPass!2027',
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    }
+
+    // 6th attempt is blocked with 429 even with valid answers and recovery code
+    await expect(
+      service.recoverRootAdminPassword({
+        securityAnswers: ['dai hoc cong nghe', '2024', 'uet ai'],
+        recoveryCode: recoveryPlainCodes[0],
+        newPassword: 'NewRootPass!2027',
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('resets login lockout after successful Root recovery so admin can log in immediately', async () => {
+    const now = new Date().toISOString();
+    const repo = createFakeAdminRepo({
+      accounts: [
+        {
+          id: 'root-1',
+          username: 'rootadmin',
+          passwordHash: rootPasswordHash,
+          isRoot: true,
+          isActive: true,
+          totpEnabled: true,
+          totpSecretEncrypted: encryptTotpSecret(totpSecret, TOTP_KEY),
+          securityQuestions,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      recoveryCodes: recoveryHashes.map((codeHash, i) => ({
+        id: `code-${i}`,
+        adminId: 'root-1',
+        codeHash,
+        usedAt: null,
+        createdAt: now,
+      })),
+    });
+    const service = createAdminAuthService(repo, createInMemoryRateLimiter({ maxAttempts: 5 }));
+
+    // Trigger 5 failed login attempts -> locked out (429)
+    for (let i = 0; i < 5; i += 1) {
+      await expect(
+        service.authenticateAdmin({
+          username: 'rootadmin',
+          password: 'WrongPassword',
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    }
+    await expect(
+      service.authenticateAdmin({
+        username: 'rootadmin',
+        password: 'RootPass!2026',
+        totpCode: authenticator.generate(totpSecret),
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+
+    // Recover Root Admin password -> resets login lockout and disables TOTP
+    await service.recoverRootAdminPassword({
+      securityAnswers: ['dai hoc cong nghe', '2024', 'uet ai'],
+      recoveryCode: recoveryPlainCodes[0],
+      newPassword: 'RecoveredPass!2027',
+    });
+
+    // Immediate login with new password must succeed without 429
+    const session = await service.authenticateAdmin({
+      username: 'rootadmin',
+      password: 'RecoveredPass!2027',
+    });
+    expect(session).toEqual({
+      adminId: 'root-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+  });
+
+  it('shares the default rate limiter across createAdminAuthService(repo) calls', async () => {
+    const now = new Date().toISOString();
+    const uniqueUsername = 'shared-limiter-root';
+    getDefaultAdminRateLimiter().reset(uniqueUsername);
+
+    const repo = createFakeAdminRepo({
+      accounts: [
+        {
+          id: 'root-shared',
+          username: uniqueUsername,
+          passwordHash: rootPasswordHash,
+          isRoot: true,
+          isActive: true,
+          totpEnabled: false,
+          totpSecretEncrypted: null,
+          securityQuestions,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    });
+
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const perRequestService = createAdminAuthService(repo);
+        await expect(
+          perRequestService.authenticateAdmin({
+            username: uniqueUsername,
+            password: 'WrongPassword',
+          }),
+        ).rejects.toMatchObject({ status: 401 });
+      }
+
+      const sixthRequestService = createAdminAuthService(repo);
+      await expect(
+        sixthRequestService.authenticateAdmin({
+          username: uniqueUsername,
+          password: 'RootPass!2026',
+        }),
+      ).rejects.toMatchObject({ status: 429 });
+    } finally {
+      getDefaultAdminRateLimiter().reset(uniqueUsername);
+    }
   });
 });

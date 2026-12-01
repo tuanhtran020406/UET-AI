@@ -347,12 +347,21 @@ function assertValidUsername(username: string): string {
   return trimmed;
 }
 
+const defaultAdminRateLimiter = createInMemoryRateLimiter();
+
+/**
+ * Returns the shared module-level default login/recovery rate limiter.
+ */
+export function getDefaultAdminRateLimiter(): LoginRateLimiter {
+  return defaultAdminRateLimiter;
+}
+
 /**
  * Creates the Hidden Admin Gate authentication, recovery, and privilege-guarded service.
  */
 export function createAdminAuthService(
   repo: AdminAccountRepo,
-  rateLimiter: LoginRateLimiter = createInMemoryRateLimiter(),
+  rateLimiter: LoginRateLimiter = defaultAdminRateLimiter,
 ) {
   async function requireActiveActor(actor: CoreAdminSession): Promise<AdminAccountRecord> {
     const account = await repo.findById(actor.adminId);
@@ -427,15 +436,30 @@ export function createAdminAuthService(
       securityAnswers: string[];
       recoveryCode: string;
       newPassword: string;
+      rateLimitKey?: string;
+      loginRateLimitKey?: string;
     }): Promise<{ recovered: true; adminId: string }> {
+      const root = await repo.findRootAdmin();
+      const recoveryLimitKey =
+        input.rateLimitKey ??
+        `recovery:${(root?.username ?? input.username ?? 'root').trim().toLowerCase()}`;
+      const rateStatus = rateLimiter.check(recoveryLimitKey);
+      if (!rateStatus.allowed) {
+        throw new AdminAuthError(
+          `Too many failed recovery attempts. Try again in ${rateStatus.retryAfterSeconds}s`,
+          429,
+          'RATE_LIMITED',
+        );
+      }
+
       assertValidPassword(input.newPassword);
 
-      const root = await repo.findRootAdmin();
       if (!root) {
         throw new AdminAuthError('Root admin account is not initialized', 404, 'ROOT_NOT_FOUND');
       }
 
       if (input.username && input.username.trim() !== root.username) {
+        rateLimiter.recordFailure(recoveryLimitKey);
         throw new AdminAuthError('Root recovery verification failed', 401, 'RECOVERY_FAILED');
       }
 
@@ -461,6 +485,7 @@ export function createAdminAuthService(
         ),
       );
       if (answerChecks.some((matched) => !matched)) {
+        rateLimiter.recordFailure(recoveryLimitKey);
         throw new AdminAuthError('Root recovery verification failed', 401, 'RECOVERY_FAILED');
       }
 
@@ -476,6 +501,7 @@ export function createAdminAuthService(
       }
 
       if (!matchedCode) {
+        rateLimiter.recordFailure(recoveryLimitKey);
         throw new AdminAuthError(
           'Invalid or already used recovery code',
           401,
@@ -485,6 +511,7 @@ export function createAdminAuthService(
 
       const consumed = await repo.markRecoveryCodeUsed(matchedCode.id, new Date().toISOString());
       if (!consumed) {
+        rateLimiter.recordFailure(recoveryLimitKey);
         throw new AdminAuthError(
           'Invalid or already used recovery code',
           401,
@@ -499,6 +526,9 @@ export function createAdminAuthService(
         totpEnabled: false,
         totpSecretEncrypted: null,
       });
+
+      rateLimiter.reset(recoveryLimitKey);
+      rateLimiter.reset(input.loginRateLimitKey ?? root.username.toLowerCase());
 
       return { recovered: true, adminId: root.id };
     },
