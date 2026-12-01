@@ -7,6 +7,7 @@ import { SiteHeader } from '@/components/layout/SiteHeader';
 import { getClubSettings } from '@/modules/club/repository';
 import type { EventLifecycleStatus, EventVisibility } from '@/modules/events/types';
 import { safeGetCoreMemberSession, safeListEventsForViewer } from '@/modules/pages/data';
+import { toSiteFooterSettings } from '@/modules/pages/view-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -299,7 +300,7 @@ export default async function SuKienPage({
         ) : null}
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

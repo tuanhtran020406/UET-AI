@@ -11,6 +11,7 @@ import {
   computeVisibleHomeBlocks,
   sanitizeActionHref,
   sanitizeExternalHttpUrl,
+  toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
 
@@ -328,7 +329,7 @@ export default async function HomePage() {
         ) : null}
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

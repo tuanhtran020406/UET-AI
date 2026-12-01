@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
+import type { SiteFooterSettings } from '@/components/layout/SiteFooter';
 import { ALUMNI_DISABLED_CTA_MESSAGE, type CoreMemberSession } from '@/modules/auth/types';
-import type { ClubStat, PartnerRecord } from '@/modules/club/schemas';
+import type { ClubSettingsRecord, ClubStat, PartnerRecord } from '@/modules/club/schemas';
 import type { EventFormat, EventLifecycleStatus, EventSummaryDto, EventVisibility } from '@/modules/events/types';
 import type { ProjectCategory, ProjectRecord } from '@/modules/projects/schemas';
 
@@ -236,6 +237,23 @@ export function computeVisibleHomeBlocks(input: {
     showGames,
     showPartners,
     visibleSections,
+  };
+}
+
+/**
+ * Maps `ClubSettingsRecord` (`heroTagline`) into `SiteFooterSettings` (`tagline`)
+ * so CMS updates to `heroTagline` propagate cleanly to the shared footer.
+ */
+export function toSiteFooterSettings(settings: ClubSettingsRecord): SiteFooterSettings {
+  return {
+    tagline: settings.heroTagline,
+    governingUnitText: settings.governingUnitText,
+    contactEmail: settings.contactEmail,
+    addressText: settings.addressText,
+    facebookUrl: settings.facebookUrl,
+    githubUrl: settings.githubUrl,
+    linkedinUrl: settings.linkedinUrl,
+    youtubeUrl: settings.youtubeUrl,
   };
 }
 

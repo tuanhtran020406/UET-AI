@@ -12,6 +12,7 @@ import {
   PROJECT_CATEGORY_LABELS,
   resolvePublicAppUrl,
   sanitizeExternalHttpUrl,
+  toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 import { getPublicProjectBySlug } from '@/modules/projects/repository';
 
@@ -211,7 +212,7 @@ export default async function ProjectDetailPage({
         </div>
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

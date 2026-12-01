@@ -5,7 +5,7 @@ import { SiteHeader } from '@/components/layout/SiteHeader';
 import { BentoCard } from '@/components/ui/BentoCard';
 import { getClubSettings, listActivePartners } from '@/modules/club/repository';
 import { safeGetCoreMemberSession } from '@/modules/pages/data';
-import { sanitizeExternalHttpUrl } from '@/modules/pages/view-helpers';
+import { sanitizeExternalHttpUrl, toSiteFooterSettings } from '@/modules/pages/view-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -231,7 +231,7 @@ export default async function DoiTacPage() {
         </section>
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

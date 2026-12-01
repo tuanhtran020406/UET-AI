@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import robots from '@/app/robots';
 import { ALUMNI_DISABLED_CTA_MESSAGE, type CoreMemberSession } from '@/modules/auth/types';
-import type { ClubStat, PartnerRecord } from '@/modules/club/schemas';
+import type { ClubSettingsRecord, ClubStat, PartnerRecord } from '@/modules/club/schemas';
 import type { EventSummaryDto } from '@/modules/events/types';
 import {
   buildEventCtaState,
   buildPublicSitemapEntries,
   computeVisibleHomeBlocks,
   resolvePublicAppUrl,
+  toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 import type { ProjectRecord } from '@/modules/projects/schemas';
 
@@ -359,5 +360,40 @@ describe('robots metadata', () => {
         process.env.ADMIN_GATE_PATH = prevGate;
       }
     }
+  });
+});
+
+describe('toSiteFooterSettings', () => {
+  it('maps ClubSettingsRecord.heroTagline to SiteFooterSettings.tagline along with contact and social fields', () => {
+    const clubSettings: ClubSettingsRecord = {
+      id: 1,
+      heroTagline: 'Tagline mới từ CMS',
+      missionText: 'Sứ mệnh CLB',
+      pillars: [],
+      stats: [],
+      recruitmentEnabled: false,
+      recruitmentTitle: null,
+      recruitmentUrl: null,
+      contactEmail: 'contact@uetai.vn',
+      facebookUrl: 'https://facebook.com/uetai',
+      githubUrl: 'https://github.com/uetai',
+      linkedinUrl: 'https://linkedin.com/company/uetai',
+      youtubeUrl: 'https://youtube.com/@uetai',
+      addressText: 'Nhà E3, UET',
+      governingUnitText: 'ĐH Công nghệ - ĐHQGHN',
+      partnershipModels: [],
+      updatedAt: '2026-04-01T00:00:00.000Z',
+    };
+
+    expect(toSiteFooterSettings(clubSettings)).toEqual({
+      tagline: 'Tagline mới từ CMS',
+      governingUnitText: 'ĐH Công nghệ - ĐHQGHN',
+      contactEmail: 'contact@uetai.vn',
+      addressText: 'Nhà E3, UET',
+      facebookUrl: 'https://facebook.com/uetai',
+      githubUrl: 'https://github.com/uetai',
+      linkedinUrl: 'https://linkedin.com/company/uetai',
+      youtubeUrl: 'https://youtube.com/@uetai',
+    });
   });
 });

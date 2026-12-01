@@ -10,6 +10,7 @@ import { sanitizeNextPath } from '@/modules/auth/redirect';
 import { WHITELIST_REJECT_MESSAGE } from '@/modules/auth/types';
 import { getClubSettings } from '@/modules/club/repository';
 import { safeGetCoreMemberSession } from '@/modules/pages/data';
+import { toSiteFooterSettings } from '@/modules/pages/view-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +96,7 @@ export default async function DangNhapPage({
         </div>
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

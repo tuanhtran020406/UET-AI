@@ -28,6 +28,7 @@ import {
   formatVietnamDateTime,
   resolvePublicAppUrl,
   sanitizeExternalHttpUrl,
+  toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -477,7 +478,7 @@ export default async function EventDetailPage({
         </div>
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

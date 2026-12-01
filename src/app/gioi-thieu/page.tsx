@@ -20,7 +20,7 @@ import {
 import type { ClubOrgGroupType, ClubOrgMemberRecord } from '@/modules/club/schemas';
 import { renderAcademicMarkdown } from '@/modules/content/markdown';
 import { safeGetCoreMemberSession, safeListEventsForViewer } from '@/modules/pages/data';
-import { sanitizeExternalHttpUrl } from '@/modules/pages/view-helpers';
+import { sanitizeExternalHttpUrl, toSiteFooterSettings } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
 
 export const dynamic = 'force-dynamic';
@@ -324,7 +324,7 @@ export default async function GioiThieuPage() {
         ) : null}
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }

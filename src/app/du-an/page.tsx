@@ -6,7 +6,7 @@ import { SiteHeader } from '@/components/layout/SiteHeader';
 import { ProjectCard } from '@/components/projects/ProjectCard';
 import { getClubSettings } from '@/modules/club/repository';
 import { safeGetCoreMemberSession } from '@/modules/pages/data';
-import { PROJECT_CATEGORY_LABELS } from '@/modules/pages/view-helpers';
+import { PROJECT_CATEGORY_LABELS, toSiteFooterSettings } from '@/modules/pages/view-helpers';
 import {
   getAvailableProjectCategories,
   listPublicProjects,
@@ -211,7 +211,7 @@ export default async function DuAnPage({
         ) : null}
       </main>
 
-      <SiteFooter settings={settings} />
+      <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>
   );
 }
