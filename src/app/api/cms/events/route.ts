@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { AuthError, requireEditorOrAdmin } from '@/modules/auth/guards';
 import {
   EventConflictError,
+  EventValidationError,
   listEventsForCms,
   upsertEvent,
 } from '@/modules/events/repository';
@@ -13,6 +14,9 @@ function handleCmsError(error: unknown, fallbackMessage: string): NextResponse {
       { ok: false, error: error.message, code: error.code },
       { status: error.status },
     );
+  }
+  if (error instanceof EventValidationError) {
+    return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
   }
   if (error instanceof EventConflictError) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 409 });

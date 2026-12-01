@@ -43,6 +43,8 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { buildGoogleCalendarUrl } from '@/modules/events/calendar';
 import { buildDynamicQrUrl, generateQrPngBuffer, generateQrSvg } from '@/modules/events/qr';
 import {
+  EventValidationError,
+  createSupabaseEventRepo,
   deleteEvent,
   getEventBySlugForViewer,
   getEventForCms,
@@ -983,7 +985,15 @@ describe('API route handlers and /dang-ky/[slug] redirect route', () => {
                 eq() {
                   return {
                     eq() {
-                      return Promise.resolve({ error: null });
+                      return {
+                        select() {
+                          return {
+                            maybeSingle() {
+                              return Promise.resolve({ data: { id: 'int-evt-1' }, error: null });
+                            },
+                          };
+                        },
+                      };
                     },
                   };
                 },
@@ -1097,6 +1107,110 @@ describe('API route handlers and /dang-ky/[slug] redirect route', () => {
       false,
     );
     expect(eventPatchSchema.safeParse({ visibility: 'internal' }).success).toBe(true);
+  });
+
+  it('createSupabaseEventRepo().incrementRegistrationClicks retries when first CAS update matches 0 rows', async () => {
+    let dbClicks = 5;
+    let updateAttempts = 0;
+    const updatedPayloads: Array<{ registration_clicks: number }> = [];
+
+    createSupabaseAdminClientMock.mockReturnValue({
+      from(table: string) {
+        if (table !== 'events') {
+          throw new Error(`Unexpected table ${table}`);
+        }
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  maybeSingle() {
+                    return Promise.resolve({
+                      data: { registration_clicks: dbClicks },
+                      error: null,
+                    });
+                  },
+                };
+              },
+            };
+          },
+          update(payload: { registration_clicks: number }) {
+            updateAttempts += 1;
+            updatedPayloads.push(payload);
+            return {
+              eq() {
+                return {
+                  eq(_col: string, expectedClicks: number) {
+                    return {
+                      select() {
+                        return {
+                          maybeSingle() {
+                            if (updateAttempts === 1) {
+                              // Simulate concurrent request bumping registration_clicks before our update landed
+                              dbClicks = 6;
+                              return Promise.resolve({ data: null, error: null });
+                            }
+                            if (expectedClicks === dbClicks) {
+                              dbClicks = payload.registration_clicks;
+                              return Promise.resolve({ data: { id: 'evt-cas-1' }, error: null });
+                            }
+                            return Promise.resolve({ data: null, error: null });
+                          },
+                        };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    });
+
+    const supabaseRepo = createSupabaseEventRepo();
+    await supabaseRepo.incrementRegistrationClicks('evt-cas-1');
+
+    expect(updateAttempts).toBe(2);
+    expect(updatedPayloads).toEqual([
+      { registration_clicks: 6 },
+      { registration_clicks: 7 },
+    ]);
+    expect(dbClicks).toBe(7);
+  });
+
+  it('upsertEvent rejects partial PATCH updates whose merged startAt/endAt range is inverted', async () => {
+    const existing = makeEventRecord({
+      id: 'evt-dates-1',
+      slug: 'date-invariant-test',
+      startAt: '2026-06-10T09:00:00.000Z',
+      endAt: '2026-06-10T11:00:00.000Z',
+    });
+    const repo = createInMemoryEventRepo([existing]);
+    const actor = {
+      kind: 'member' as const,
+      member: makeMember({ role: 'editor', status: 'active' }),
+    };
+
+    await expect(
+      upsertEvent(
+        { id: 'evt-dates-1', endAt: '2026-06-10T08:00:00.000Z' },
+        actor,
+        { repo },
+      ),
+    ).rejects.toThrow(EventValidationError);
+
+    await expect(
+      upsertEvent(
+        { id: 'evt-dates-1', startAt: '2026-06-10T12:00:00.000Z' },
+        actor,
+        { repo },
+      ),
+    ).rejects.toThrow(EventValidationError);
+
+    // Original dates remain intact
+    expect(repo.events[0]?.startAt).toBe('2026-06-10T09:00:00.000Z');
+    expect(repo.events[0]?.endAt).toBe('2026-06-10T11:00:00.000Z');
   });
 });
 

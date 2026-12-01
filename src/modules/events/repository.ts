@@ -44,6 +44,15 @@ export class EventConflictError extends Error {
   }
 }
 
+export class EventValidationError extends Error {
+  readonly status = 400 as const;
+
+  constructor(message = 'Dữ liệu sự kiện không hợp lệ') {
+    super(message);
+    this.name = 'EventValidationError';
+  }
+}
+
 export type EventResourceCreateInput = {
   id?: string;
   title: string;
@@ -507,7 +516,7 @@ export function createSupabaseEventRepo(): EventRepo {
     },
 
     async incrementRegistrationClicks(id: string): Promise<void> {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
         const { data: currentRow, error: readError } = await supabase
           .from('events')
           .select('registration_clicks')
@@ -519,13 +528,15 @@ export function createSupabaseEventRepo(): EventRepo {
         }
 
         const currentClicks = currentRow.registration_clicks ?? 0;
-        const { error: updateError } = await supabase
+        const { data: updatedRow, error: updateError } = await supabase
           .from('events')
           .update({ registration_clicks: currentClicks + 1 })
           .eq('id', id)
-          .eq('registration_clicks', currentClicks);
+          .eq('registration_clicks', currentClicks)
+          .select('id')
+          .maybeSingle<{ id: string }>();
 
-        if (!updateError) {
+        if (!updateError && updatedRow) {
           return;
         }
       }
@@ -844,6 +855,16 @@ export async function upsertEvent(
     const existing = await repo.findById(input.id);
     if (!existing) {
       throw new EventNotFoundError();
+    }
+
+    const mergedStartAt = input.startAt !== undefined ? input.startAt : existing.startAt;
+    const mergedEndAt = input.endAt !== undefined ? input.endAt : existing.endAt;
+    if (
+      mergedStartAt &&
+      mergedEndAt &&
+      new Date(mergedEndAt).getTime() < new Date(mergedStartAt).getTime()
+    ) {
+      throw new EventValidationError('Thời gian kết thúc phải sau thời gian bắt đầu');
     }
 
     const nextVisibility: EventVisibility = input.visibility ?? existing.visibility;

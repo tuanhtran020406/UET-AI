@@ -3,6 +3,7 @@ import { AuthError, requireEditorOrAdmin } from '@/modules/auth/guards';
 import {
   EventConflictError,
   EventNotFoundError,
+  EventValidationError,
   deleteEvent,
   getEventForCms,
   upsertEvent,
@@ -15,6 +16,9 @@ function handleCmsEventIdError(error: unknown, fallbackMessage: string): NextRes
       { ok: false, error: error.message, code: error.code },
       { status: error.status },
     );
+  }
+  if (error instanceof EventValidationError) {
+    return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
   }
   if (error instanceof EventNotFoundError) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 404 });
