@@ -1,0 +1,109 @@
+import { cookies } from 'next/headers';
+import { SignJWT, jwtVerify } from 'jose';
+import { getServerEnv } from '@/lib/env';
+
+export const ADMIN_SESSION_COOKIE_NAME = 'uet_ai_admin_session';
+const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 12;
+
+export type CoreAdminSession = {
+  adminId: string;
+  username: string;
+  isRoot: boolean;
+};
+
+function getSigningKey(secretOverride?: string): Uint8Array {
+  const secret = secretOverride ?? getServerEnv().ADMIN_SESSION_SECRET;
+  return new TextEncoder().encode(secret);
+}
+
+/**
+ * Signs a short-lived HS256 JWT for the isolated Hidden Admin Gate session.
+ */
+export async function createAdminSessionToken(
+  payload: CoreAdminSession,
+  options?: { expiresIn?: string | number; secret?: string },
+): Promise<string> {
+  return new SignJWT({
+    adminId: payload.adminId,
+    username: payload.username,
+    isRoot: payload.isRoot,
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(options?.expiresIn ?? '12h')
+    .sign(getSigningKey(options?.secret));
+}
+
+/**
+ * Verifies an admin session JWT and returns its claims, or null when invalid/expired.
+ */
+export async function verifyAdminSessionToken(
+  token: string,
+  options?: { secret?: string },
+): Promise<CoreAdminSession | null> {
+  if (!token) {
+    return null;
+  }
+
+  try {
+    const { payload } = await jwtVerify(token, getSigningKey(options?.secret), {
+      algorithms: ['HS256'],
+    });
+
+    if (
+      typeof payload.adminId !== 'string' ||
+      typeof payload.username !== 'string' ||
+      typeof payload.isRoot !== 'boolean'
+    ) {
+      return null;
+    }
+
+    return {
+      adminId: payload.adminId,
+      username: payload.username,
+      isRoot: payload.isRoot,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads and verifies the admin session cookie from the current Next.js request context.
+ */
+export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
+  if (!token) {
+    return null;
+  }
+  return verifyAdminSessionToken(token);
+}
+
+/**
+ * Sets the HttpOnly admin session cookie on the current Next.js response.
+ */
+export async function setAdminSessionCookie(token: string): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(ADMIN_SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: ADMIN_SESSION_TTL_SECONDS,
+  });
+}
+
+/**
+ * Clears the admin session cookie on logout.
+ */
+export async function clearAdminSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(ADMIN_SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+}
