@@ -1,0 +1,628 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  mockRequireAdmin,
+  mockRequireRootAdmin,
+  mockGetCoreMemberSession,
+  mockGetCoreAdminSession,
+  mockSetAdminSessionCookie,
+  mockClearAdminSessionCookie,
+  mockCreateAdminSessionToken,
+  mockCreateAdminAuthService,
+  mockCreateSupabaseAdminAccountRepo,
+  mockListAdminMembers,
+  mockListWhitelistSyncLogs,
+  mockUpdateAdminMember,
+  mockAdminAuthService,
+} = vi.hoisted(() => {
+  const service = {
+    authenticateAdmin: vi.fn(),
+    recoverRootAdminPassword: vi.fn(),
+    createSubAdmin: vi.fn(),
+    toggleSubAdminActive: vi.fn(),
+    deleteSubAdmin: vi.fn(),
+    resetSubAdminTotp: vi.fn(),
+    updateRootRecoveryConfig: vi.fn(),
+    changeOwnPassword: vi.fn(),
+    enableOwnTotp: vi.fn(),
+    disableOwnTotp: vi.fn(),
+    listAdminAccounts: vi.fn(),
+  };
+
+  return {
+    mockRequireAdmin: vi.fn(),
+    mockRequireRootAdmin: vi.fn(),
+    mockGetCoreMemberSession: vi.fn(),
+    mockGetCoreAdminSession: vi.fn(),
+    mockSetAdminSessionCookie: vi.fn(),
+    mockClearAdminSessionCookie: vi.fn(),
+    mockCreateAdminSessionToken: vi.fn(),
+    mockCreateAdminAuthService: vi.fn(() => service),
+    mockCreateSupabaseAdminAccountRepo: vi.fn(() => ({})),
+    mockListAdminMembers: vi.fn(),
+    mockListWhitelistSyncLogs: vi.fn(),
+    mockUpdateAdminMember: vi.fn(),
+    mockAdminAuthService: service,
+  };
+});
+
+vi.mock('@/modules/auth/guards', async () => {
+  const actual = await vi.importActual<typeof import('@/modules/auth/guards')>(
+    '@/modules/auth/guards',
+  );
+  return {
+    ...actual,
+    requireAdmin: mockRequireAdmin,
+    requireRootAdmin: mockRequireRootAdmin,
+  };
+});
+
+vi.mock('@/modules/auth/member-session', () => ({
+  getCoreMemberSession: mockGetCoreMemberSession,
+}));
+
+vi.mock('@/modules/admin-auth/session', async () => {
+  const actual = await vi.importActual<typeof import('@/modules/admin-auth/session')>(
+    '@/modules/admin-auth/session',
+  );
+  return {
+    ...actual,
+    getCoreAdminSession: mockGetCoreAdminSession,
+    setAdminSessionCookie: mockSetAdminSessionCookie,
+    clearAdminSessionCookie: mockClearAdminSessionCookie,
+    createAdminSessionToken: mockCreateAdminSessionToken,
+  };
+});
+
+vi.mock('@/modules/admin-auth/service', async () => {
+  const actual = await vi.importActual<typeof import('@/modules/admin-auth/service')>(
+    '@/modules/admin-auth/service',
+  );
+  return {
+    ...actual,
+    createAdminAuthService: mockCreateAdminAuthService,
+    createSupabaseAdminAccountRepo: mockCreateSupabaseAdminAccountRepo,
+  };
+});
+
+vi.mock('@/modules/admin-portal/gate', async () => {
+  const actual = await vi.importActual<typeof import('@/modules/admin-portal/gate')>(
+    '@/modules/admin-portal/gate',
+  );
+  return {
+    ...actual,
+    listAdminMembers: mockListAdminMembers,
+    listWhitelistSyncLogs: mockListWhitelistSyncLogs,
+    updateAdminMember: mockUpdateAdminMember,
+  };
+});
+
+import { AuthError } from '@/modules/auth/guards';
+import { AdminAuthError } from '@/modules/admin-auth/service';
+import { ADMIN_SESSION_COOKIE_NAME } from '@/modules/admin-auth/session';
+import { isMatchingAdminGateSegment } from '@/modules/admin-portal/gate';
+import { GET as getMembers } from '@/app/api/admin/members/route';
+import { PATCH as patchMember } from '@/app/api/admin/members/[id]/route';
+import { GET as getAccounts, POST as postAccount } from '@/app/api/admin/accounts/route';
+import {
+  PATCH as patchAccount,
+  DELETE as deleteAccount,
+} from '@/app/api/admin/accounts/[id]/route';
+import { POST as loginAdmin } from '@/app/api/admin/auth/login/route';
+import { POST as logoutAdmin } from '@/app/api/admin/auth/logout/route';
+import { POST as recoverAdmin } from '@/app/api/admin/auth/recovery/route';
+import { POST as securityAdmin } from '@/app/api/admin/auth/security/route';
+
+describe('isMatchingAdminGateSegment', () => {
+  it('matches exact configured ADMIN_GATE_SEGMENT and rejects lookalikes or trailing slashes', () => {
+    const env = { ADMIN_GATE_SEGMENT: 'system-gate-admin' };
+    expect(isMatchingAdminGateSegment('system-gate-admin', env)).toBe(true);
+    expect(isMatchingAdminGateSegment('admin', env)).toBe(false);
+    expect(isMatchingAdminGateSegment('wp-admin', env)).toBe(false);
+    expect(isMatchingAdminGateSegment('system-gate-admin/', env)).toBe(false);
+    expect(isMatchingAdminGateSegment('', env)).toBe(false);
+  });
+});
+
+describe('Admin Members API RBAC & Overrides', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GET /api/admin/members returns 401 for guest and 403 for member/editor, and returns members + syncLogs for admin', async () => {
+    // 1. Guest -> 401
+    mockRequireAdmin.mockRejectedValueOnce(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+    mockGetCoreMemberSession.mockResolvedValueOnce(null);
+
+    const guestRes = await getMembers();
+    expect(guestRes.status).toBe(401);
+
+    // 2. Member -> 403
+    mockRequireAdmin.mockRejectedValueOnce(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+    mockGetCoreMemberSession.mockResolvedValueOnce({
+      userId: 'm-1',
+      email: 'member@vnu.edu.vn',
+      fullName: 'Member',
+      role: 'member',
+      status: 'active',
+      isBcn: false,
+      positionLabel: null,
+    });
+
+    const memberRes = await getMembers();
+    expect(memberRes.status).toBe(403);
+
+    // 3. Editor -> 403
+    mockRequireAdmin.mockRejectedValueOnce(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+    mockGetCoreMemberSession.mockResolvedValueOnce({
+      userId: 'm-2',
+      email: 'editor@vnu.edu.vn',
+      fullName: 'Editor',
+      role: 'editor',
+      status: 'active',
+      isBcn: false,
+      positionLabel: null,
+    });
+
+    const editorRes = await getMembers();
+    expect(editorRes.status).toBe(403);
+
+    // 4. Admin -> 200 with members & syncLogs
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'admin-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+    const fakeMembers = [
+      {
+        id: 'm-1',
+        authUserId: 'u-1',
+        email: 'member@vnu.edu.vn',
+        fullName: 'Nguyen Van A',
+        role: 'member',
+        roleOverride: false,
+        status: 'active',
+        statusOverride: false,
+        isBcn: false,
+        positionLabel: null,
+        department: 'Ban Học thuật',
+        generation: 'Gen 5',
+        lastSyncedAt: '2026-03-01T00:00:00.000Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-03-01T00:00:00.000Z',
+      },
+    ];
+    const fakeLogs = [
+      {
+        id: 'log-1',
+        triggeredBy: 'manual',
+        adminId: 'admin-1',
+        status: 'success',
+        addedCount: 1,
+        updatedCount: 0,
+        movedToAlumniCount: 0,
+        errorMessage: null,
+        createdAt: '2026-03-01T00:00:00.000Z',
+      },
+    ];
+    mockListAdminMembers.mockResolvedValueOnce(fakeMembers);
+    mockListWhitelistSyncLogs.mockResolvedValueOnce(fakeLogs);
+
+    const adminRes = await getMembers();
+    expect(adminRes.status).toBe(200);
+    const body = await adminRes.json();
+    expect(body).toEqual({
+      ok: true,
+      members: fakeMembers,
+      syncLogs: fakeLogs,
+    });
+  });
+
+  it('PATCH /api/admin/members/[id] enforces requireAdmin, validates fields, updates overrides, and supports resetOverrides', async () => {
+    // Unauthorized
+    mockRequireAdmin.mockRejectedValueOnce(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+    mockGetCoreMemberSession.mockResolvedValueOnce(null);
+
+    const unauthRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'editor' }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // Invalid payload
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'admin-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+    const badRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'superadmin' }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(badRes.status).toBe(400);
+
+    // Valid override update
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'admin-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+    mockUpdateAdminMember.mockResolvedValueOnce({
+      id: 'm-1',
+      role: 'editor',
+      roleOverride: true,
+      positionLabel: 'Trưởng ban Kỹ thuật',
+      isBcn: true,
+      status: 'active',
+      statusOverride: true,
+    });
+
+    const updateRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          role: 'editor',
+          roleOverride: true,
+          positionLabel: 'Trưởng ban Kỹ thuật',
+          isBcn: true,
+          status: 'active',
+          statusOverride: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(updateRes.status).toBe(200);
+    expect(mockUpdateAdminMember).toHaveBeenCalledWith('m-1', {
+      role: 'editor',
+      roleOverride: true,
+      positionLabel: 'Trưởng ban Kỹ thuật',
+      isBcn: true,
+      status: 'active',
+      statusOverride: true,
+    });
+
+    // Reset overrides ("Đồng bộ lại theo Sheet")
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'admin-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+    mockUpdateAdminMember.mockResolvedValueOnce({
+      id: 'm-1',
+      role: 'editor',
+      roleOverride: false,
+      status: 'active',
+      statusOverride: false,
+    });
+
+    const resetRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ resetOverrides: true }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(resetRes.status).toBe(200);
+    expect(mockUpdateAdminMember).toHaveBeenCalledWith('m-1', {
+      resetOverrides: true,
+    });
+  });
+});
+
+describe('Admin Accounts API Root-Only RBAC', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('rejects unauthenticated/member/editor with 401 and sub-admin with 403 on GET/POST/PATCH/DELETE', async () => {
+    // Unauthenticated / member / editor (requireRootAdmin throws 401)
+    mockRequireRootAdmin.mockRejectedValue(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+
+    const get401 = await getAccounts();
+    expect(get401.status).toBe(401);
+
+    const post401 = await postAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'sub1', password: 'password123' }),
+      }),
+    );
+    expect(post401.status).toBe(401);
+
+    const patch401 = await patchAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: false }),
+      }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(patch401.status).toBe(401);
+
+    const delete401 = await deleteAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(delete401.status).toBe(401);
+
+    // Sub-admin (isRoot: false -> requireRootAdmin throws 403)
+    mockRequireRootAdmin.mockRejectedValue(
+      new AuthError('Chỉ Root Admin mới có quyền thực hiện thao tác này', 403, 'ROOT_ADMIN_REQUIRED'),
+    );
+
+    const post403 = await postAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'sub1', password: 'password123' }),
+      }),
+    );
+    expect(post403.status).toBe(403);
+
+    const patch403 = await patchAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: false }),
+      }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(patch403.status).toBe(403);
+
+    const delete403 = await deleteAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(delete403.status).toBe(403);
+  });
+
+  it('allows Root Admin (isRoot: true) to create, update, and delete sub-admin accounts', async () => {
+    const rootActor = { adminId: 'root-1', username: 'rootadmin', isRoot: true };
+    mockRequireRootAdmin.mockResolvedValue(rootActor);
+
+    mockAdminAuthService.createSubAdmin.mockResolvedValueOnce({
+      id: 'sub-1',
+      username: 'subadmin1',
+      isRoot: false,
+      isActive: true,
+      totpEnabled: false,
+      hasRecoveryQuestions: false,
+      createdAt: '2026-03-01T00:00:00.000Z',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+    });
+
+    const createRes = await postAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'subadmin1', password: 'Password@123' }),
+      }),
+    );
+    expect(createRes.status).toBe(201);
+    expect(mockAdminAuthService.createSubAdmin).toHaveBeenCalledWith(rootActor, {
+      username: 'subadmin1',
+      password: 'Password@123',
+    });
+
+    mockAdminAuthService.toggleSubAdminActive.mockResolvedValueOnce({
+      id: 'sub-1',
+      username: 'subadmin1',
+      isRoot: false,
+      isActive: false,
+      totpEnabled: false,
+      hasRecoveryQuestions: false,
+      createdAt: '2026-03-01T00:00:00.000Z',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+    });
+
+    const patchRes = await patchAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: false }),
+      }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(patchRes.status).toBe(200);
+    expect(mockAdminAuthService.toggleSubAdminActive).toHaveBeenCalledWith(rootActor, {
+      targetAdminId: 'sub-1',
+      isActive: false,
+    });
+
+    mockAdminAuthService.deleteSubAdmin.mockResolvedValueOnce({ deletedId: 'sub-1' });
+    const delRes = await deleteAccount(
+      new Request('https://uet-ai.vn/api/admin/accounts/sub-1', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'sub-1' }) },
+    );
+    expect(delRes.status).toBe(200);
+    expect(mockAdminAuthService.deleteSubAdmin).toHaveBeenCalledWith(rootActor, {
+      targetAdminId: 'sub-1',
+    });
+  });
+});
+
+describe('Admin Auth Login & Recovery API', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('POST /api/admin/auth/login sets admin session cookie on success and maps 401/429 on failure/rate-limit', async () => {
+    const session = { adminId: 'root-1', username: 'rootadmin', isRoot: true };
+    mockAdminAuthService.authenticateAdmin.mockResolvedValueOnce(session);
+    mockCreateAdminSessionToken.mockResolvedValueOnce('signed-jwt-token');
+
+    const okRes = await loginAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/login', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.1' },
+        body: JSON.stringify({ username: 'rootadmin', password: 'SecretPassword123', totpCode: '123456' }),
+      }),
+    );
+
+    expect(okRes.status).toBe(200);
+    expect(mockAdminAuthService.authenticateAdmin).toHaveBeenCalledWith({
+      username: 'rootadmin',
+      password: 'SecretPassword123',
+      totpCode: '123456',
+      rateLimitKey: 'login:203.0.113.10:rootadmin',
+    });
+    expect(mockCreateAdminSessionToken).toHaveBeenCalledWith(session);
+    expect(mockSetAdminSessionCookie).toHaveBeenCalledWith('signed-jwt-token');
+    expect(ADMIN_SESSION_COOKIE_NAME).toBe('uet_ai_admin_session');
+
+    // Invalid credentials -> 401
+    mockAdminAuthService.authenticateAdmin.mockRejectedValueOnce(
+      new AdminAuthError('Invalid admin credentials', 401, 'INVALID_CREDENTIALS'),
+    );
+    const badRes = await loginAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'rootadmin', password: 'wrong' }),
+      }),
+    );
+    expect(badRes.status).toBe(401);
+
+    // Rate limited -> 429
+    mockAdminAuthService.authenticateAdmin.mockRejectedValueOnce(
+      new AdminAuthError('Too many failed login attempts', 429, 'RATE_LIMITED'),
+    );
+    const rateRes = await loginAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'rootadmin', password: 'wrong' }),
+      }),
+    );
+    expect(rateRes.status).toBe(429);
+  });
+
+  it('POST /api/admin/auth/recovery calls recoverRootAdminPassword and maps success/401/429 cleanly', async () => {
+    mockAdminAuthService.recoverRootAdminPassword.mockResolvedValueOnce({
+      recovered: true,
+      adminId: 'root-1',
+    });
+
+    const okRes = await recoverAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/recovery', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '198.51.100.7' },
+        body: JSON.stringify({
+          username: 'rootadmin',
+          securityAnswers: ['ans1', 'ans2', 'ans3'],
+          recoveryCode: 'ABCD-1234',
+          newPassword: 'NewStrongPassword123',
+        }),
+      }),
+    );
+
+    expect(okRes.status).toBe(200);
+    expect(mockAdminAuthService.recoverRootAdminPassword).toHaveBeenCalledWith({
+      username: 'rootadmin',
+      securityAnswers: ['ans1', 'ans2', 'ans3'],
+      recoveryCode: 'ABCD-1234',
+      newPassword: 'NewStrongPassword123',
+      rateLimitKey: 'recovery:198.51.100.7:rootadmin',
+      loginRateLimitKey: 'login:198.51.100.7:rootadmin',
+    });
+
+    // Wrong recovery answers/code -> 401
+    mockAdminAuthService.recoverRootAdminPassword.mockRejectedValueOnce(
+      new AdminAuthError('Root recovery verification failed', 401, 'RECOVERY_FAILED'),
+    );
+    const failRes = await recoverAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/recovery', {
+        method: 'POST',
+        body: JSON.stringify({
+          securityAnswers: ['a', 'b', 'c'],
+          recoveryCode: 'WRONG',
+          newPassword: 'NewStrongPassword123',
+        }),
+      }),
+    );
+    expect(failRes.status).toBe(401);
+
+    // Rate limited -> 429
+    mockAdminAuthService.recoverRootAdminPassword.mockRejectedValueOnce(
+      new AdminAuthError('Too many failed recovery attempts', 429, 'RATE_LIMITED'),
+    );
+    const limitRes = await recoverAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/recovery', {
+        method: 'POST',
+        body: JSON.stringify({
+          securityAnswers: ['a', 'b', 'c'],
+          recoveryCode: 'WRONG',
+          newPassword: 'NewStrongPassword123',
+        }),
+      }),
+    );
+    expect(limitRes.status).toBe(429);
+  });
+
+  it('POST /api/admin/auth/logout clears admin cookie and POST /api/admin/auth/security enforces admin/root guards', async () => {
+    const logoutRes = await logoutAdmin();
+    expect(logoutRes.status).toBe(200);
+    expect(mockClearAdminSessionCookie).toHaveBeenCalledTimes(1);
+
+    // Unauthenticated -> 401
+    mockRequireAdmin.mockRejectedValueOnce(
+      new AuthError('Yêu cầu đăng nhập quản trị', 401, 'ADMIN_UNAUTHENTICATED'),
+    );
+    mockGetCoreMemberSession.mockResolvedValueOnce(null);
+
+    const unauthSec = await securityAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/security', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'generate_totp_setup' }),
+      }),
+    );
+    expect(unauthSec.status).toBe(401);
+
+    // Sub-admin trying update_root_recovery -> 403 from AdminAuthService
+    const subAdmin = { adminId: 'sub-1', username: 'sub1', isRoot: false };
+    mockRequireAdmin.mockResolvedValueOnce(subAdmin);
+    mockAdminAuthService.updateRootRecoveryConfig.mockRejectedValueOnce(
+      new AdminAuthError('Root admin privileges are required', 403, 'FORBIDDEN_ROOT_ONLY'),
+    );
+
+    const subSec = await securityAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/security', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'update_root_recovery',
+          securityQuestions: [
+            { question: 'Q1', answer: 'A1' },
+            { question: 'Q2', answer: 'A2' },
+            { question: 'Q3', answer: 'A3' },
+          ],
+          regenerateRecoveryCodes: true,
+        }),
+      }),
+    );
+    expect(subSec.status).toBe(403);
+
+    // Root admin generating TOTP setup -> 200 with secret & otpauthUrl
+    const rootAdmin = { adminId: 'root-1', username: 'rootadmin', isRoot: true };
+    mockRequireAdmin.mockResolvedValueOnce(rootAdmin);
+    const totpSetupRes = await securityAdmin(
+      new Request('https://uet-ai.vn/api/admin/auth/security', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'generate_totp_setup' }),
+      }),
+    );
+    expect(totpSetupRes.status).toBe(200);
+    const totpPayload = await totpSetupRes.json();
+    expect(totpPayload.ok).toBe(true);
+    expect(typeof totpPayload.secret).toBe('string');
+    expect(totpPayload.otpauthUrl).toContain('otpauth://totp/');
+  });
+});
