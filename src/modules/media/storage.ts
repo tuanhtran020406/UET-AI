@@ -300,43 +300,65 @@ export async function migrateMediaVisibility(
     targetVisibility === 'internal' ? 'internal-media' : 'public-media';
 
   const client = storageClient ?? createSupabaseStorageAdmin();
+  const uploadedPaths: string[] = [];
+  const sourcePathsToRemove: string[] = [];
+  const migratedPaths = new Set<string>();
 
-  for (const value of uniqueValues) {
-    const ref = parseStorageMediaRef(value);
-    if (!ref || ref.bucket !== fromBucket) {
-      mapping[value] = value;
-      continue;
+  try {
+    for (const value of uniqueValues) {
+      const ref = parseStorageMediaRef(value);
+      if (!ref || ref.bucket !== fromBucket) {
+        mapping[value] = value;
+        continue;
+      }
+
+      if (!migratedPaths.has(ref.path)) {
+        const { data, error: downloadError } = await client.from(fromBucket).download(ref.path);
+        if (downloadError || !data) {
+          throw new Error(
+            `Không thể tải tệp nguồn khi chuyển quyền hiển thị (${fromBucket}/${ref.path}): ${downloadError?.message ?? 'missing data'}`,
+          );
+        }
+
+        const fileBuffer = await downloadedDataToBuffer(data);
+
+        const { error: uploadError } = await client.from(toBucket).upload(ref.path, fileBuffer, {
+          contentType: 'image/webp',
+          upsert: true,
+          cacheControl: targetVisibility === 'public' ? '31536000' : '3600',
+        });
+
+        if (uploadError) {
+          throw new Error(
+            `Không thể ghi tệp đích khi chuyển quyền hiển thị (${toBucket}/${ref.path}): ${uploadError.message}`,
+          );
+        }
+
+        uploadedPaths.push(ref.path);
+        sourcePathsToRemove.push(ref.path);
+        migratedPaths.add(ref.path);
+      }
+
+      mapping[value] = formatStoredMediaValue(toBucket, ref.path);
     }
-
-    const { data, error: downloadError } = await client.from(fromBucket).download(ref.path);
-    if (downloadError || !data) {
-      throw new Error(
-        `Không thể tải tệp nguồn khi chuyển quyền hiển thị (${fromBucket}/${ref.path}): ${downloadError?.message ?? 'missing data'}`,
-      );
+  } catch (error) {
+    if (uploadedPaths.length > 0) {
+      try {
+        await client.from(toBucket).remove(uploadedPaths);
+      } catch {
+        // Best-effort rollback of newly uploaded target objects
+      }
     }
+    throw error;
+  }
 
-    const fileBuffer = await downloadedDataToBuffer(data);
-
-    const { error: uploadError } = await client.from(toBucket).upload(ref.path, fileBuffer, {
-      contentType: 'image/webp',
-      upsert: true,
-      cacheControl: targetVisibility === 'public' ? '31536000' : '3600',
-    });
-
-    if (uploadError) {
-      throw new Error(
-        `Không thể ghi tệp đích khi chuyển quyền hiển thị (${toBucket}/${ref.path}): ${uploadError.message}`,
-      );
-    }
-
-    const { error: removeError } = await client.from(fromBucket).remove([ref.path]);
+  if (sourcePathsToRemove.length > 0) {
+    const { error: removeError } = await client.from(fromBucket).remove(sourcePathsToRemove);
     if (removeError) {
       throw new Error(
-        `Không thể xóa bản sao cũ sau khi di chuyển (${fromBucket}/${ref.path}): ${removeError.message}`,
+        `Không thể xóa bản sao cũ sau khi di chuyển (${fromBucket}): ${removeError.message}`,
       );
     }
-
-    mapping[value] = formatStoredMediaValue(toBucket, ref.path);
   }
 
   return mapping;

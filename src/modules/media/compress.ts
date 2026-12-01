@@ -86,16 +86,20 @@ export async function compressImageToWebp(
     );
   }
 
-  const { data, info } = await sharp(input)
-    .rotate()
-    .resize({ width: maxWidth, withoutEnlargement: true })
-    .webp({ quality })
-    .toBuffer({ resolveWithObject: true });
+  try {
+    const { data, info } = await sharp(input)
+      .rotate()
+      .resize({ width: maxWidth, withoutEnlargement: true })
+      .webp({ quality })
+      .toBuffer({ resolveWithObject: true });
 
-  return {
-    buffer: data,
-    width: info.width,
-    height: info.height,
-    contentType: 'image/webp',
-  };
+    return {
+      buffer: data,
+      width: info.width,
+      height: info.height,
+      contentType: 'image/webp',
+    };
+  } catch {
+    throw new MediaValidationError('Tệp hình ảnh bị hỏng hoặc không thể giải mã', 'INVALID_IMAGE');
+  }
 }

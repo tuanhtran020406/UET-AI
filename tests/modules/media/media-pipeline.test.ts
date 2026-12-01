@@ -157,6 +157,17 @@ describe('compressImageToWebp', () => {
       return err instanceof MediaValidationError && err.status === 400;
     });
   });
+
+  it('rejects corrupt/truncated image payloads during decoding with MediaValidationError (400)', async () => {
+    const validPng = await createSamplePng(400, 400);
+    // Truncate halfway through IDAT so metadata() parses format='png',
+    // while sharp decoding fails during .toBuffer().
+    const truncatedPng = validPng.subarray(0, Math.floor(validPng.byteLength / 2));
+
+    await expect(compressImageToWebp(truncatedPng)).rejects.toSatisfy((err: unknown) => {
+      return err instanceof MediaValidationError && err.status === 400 && err.code === 'INVALID_IMAGE';
+    });
+  });
 });
 
 describe('dual-bucket storage & visibility migration', () => {
@@ -294,6 +305,57 @@ describe('dual-bucket storage & visibility migration', () => {
     expect(storage.buckets['internal-media'].has(uploaded.ref.path)).toBe(false);
     expect(storage.buckets['public-media'].has(uploaded.ref.path)).toBe(true);
   });
+
+  it('migrateMediaVisibility preserves all source files and rolls back target uploads on partial failure', async () => {
+    const storage = createInMemoryStorageMock();
+    const png1 = await createSamplePng(400, 300);
+    const png2 = await createSamplePng(500, 300);
+
+    const asset1 = await uploadMediaAsset(
+      { fileBuffer: png1, folder: 'events', visibility: 'public' },
+      storage.client,
+    );
+    const asset2 = await uploadMediaAsset(
+      { fileBuffer: png2, folder: 'recaps', visibility: 'public' },
+      storage.client,
+    );
+
+    let internalUploadCount = 0;
+    const flakyStorage: StorageAdminLike = {
+      from(bucket: StorageBucket) {
+        const inner = storage.client.from(bucket);
+        if (bucket !== 'internal-media') {
+          return inner;
+        }
+        return {
+          ...inner,
+          async upload(path, body, options) {
+            internalUploadCount += 1;
+            if (internalUploadCount === 2) {
+              return { data: null, error: { message: 'Simulated target upload failure' } };
+            }
+            return inner.upload(path, body, options);
+          },
+        };
+      },
+    };
+
+    await expect(
+      migrateMediaVisibility(
+        [asset1.storedValue, asset2.storedValue],
+        'public',
+        'internal',
+        flakyStorage,
+      ),
+    ).rejects.toThrow();
+
+    // Neither source file should be deleted when a later item fails
+    expect(storage.buckets['public-media'].has(asset1.ref.path)).toBe(true);
+    expect(storage.buckets['public-media'].has(asset2.ref.path)).toBe(true);
+    // Earlier target upload should be rolled back
+    expect(storage.buckets['internal-media'].size).toBe(0);
+    expect(storage.calls.remove.filter((c) => c.bucket === 'public-media')).toHaveLength(0);
+  });
 });
 
 describe('POST /api/cms/media/upload', () => {
@@ -381,6 +443,25 @@ describe('POST /api/cms/media/upload', () => {
       }),
     );
     expect(svgRes.status).toBe(400);
+
+    // Corrupt/truncated PNG payload rejected with 400 (not 500)
+    const corruptForm = new FormData();
+    corruptForm.set(
+      'file',
+      new File([Uint8Array.from(png.subarray(0, Math.floor(png.byteLength / 2)))], 'corrupt.png', {
+        type: 'image/png',
+      }),
+    );
+    corruptForm.set('folder', 'events');
+    corruptForm.set('visibility', 'public');
+
+    const corruptRes = await uploadMediaRoute(
+      new Request('http://localhost/api/cms/media/upload', {
+        method: 'POST',
+        body: corruptForm,
+      }),
+    );
+    expect(corruptRes.status).toBe(400);
   });
 
   it('uploads valid image and returns storedValue, publicUrl, bucket, path, width, height', async () => {
