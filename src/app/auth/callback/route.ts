@@ -32,23 +32,28 @@ export async function GET(request: Request): Promise<NextResponse> {
     return redirectToLogin('oauth_failed');
   }
 
-  const email = data.user.email;
-  const isUnverifiedEmail =
-    data.user.email_confirmed_at == null &&
-    data.user.user_metadata?.email_verified !== true;
+  try {
+    const email = data.user.email;
+    const isUnverifiedEmail =
+      data.user.email_confirmed_at == null &&
+      data.user.user_metadata?.email_verified !== true;
 
-  if (!email || isUnverifiedEmail) {
-    await supabase.auth.signOut();
-    return redirectToLogin('not_whitelisted');
+    if (!email || isUnverifiedEmail) {
+      await supabase.auth.signOut().catch(() => undefined);
+      return redirectToLogin('not_whitelisted');
+    }
+
+    const repo = createSupabaseMemberLookupRepo();
+    const whitelistResult = await resolveWhitelistedMember(email, repo, data.user.id);
+
+    if (!whitelistResult.ok) {
+      await supabase.auth.signOut().catch(() => undefined);
+      return redirectToLogin(whitelistResult.reason);
+    }
+
+    return NextResponse.redirect(new URL(nextPath, requestUrl.origin));
+  } catch {
+    await supabase.auth.signOut().catch(() => undefined);
+    return redirectToLogin('oauth_failed');
   }
-
-  const repo = createSupabaseMemberLookupRepo();
-  const whitelistResult = await resolveWhitelistedMember(email, repo, data.user.id);
-
-  if (!whitelistResult.ok) {
-    await supabase.auth.signOut();
-    return redirectToLogin(whitelistResult.reason);
-  }
-
-  return NextResponse.redirect(new URL(nextPath, requestUrl.origin));
 }

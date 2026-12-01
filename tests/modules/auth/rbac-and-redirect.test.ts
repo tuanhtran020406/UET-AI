@@ -500,6 +500,37 @@ describe('OAuth callback, live member session, and logout route', () => {
     expect(okRes.headers.get('location')).toBe('https://uet-ai.vn/');
   });
 
+  it('OAuth callback signs out and redirects to oauth_failed if whitelist lookup or linking throws after code exchange', async () => {
+    mockSupabaseServer.auth.exchangeCodeForSession.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'auth-db-err',
+          email: 'member@vnu.edu.vn',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
+      error: null,
+    });
+
+    mockSupabaseAdmin.from.mockImplementationOnce(() => ({
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: null,
+            error: { message: 'connection refused' },
+          }),
+        })),
+      })),
+    }));
+
+    const res = await callbackGet(
+      new Request('https://uet-ai.vn/auth/callback?code=abc&next=/su-kien'),
+    );
+
+    expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('location')).toBe('https://uet-ai.vn/dang-nhap?error=oauth_failed');
+  });
+
   it('POST /api/auth/logout signs out Supabase session and returns { ok: true }', async () => {
     const res = await logoutPost();
     expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledTimes(1);
