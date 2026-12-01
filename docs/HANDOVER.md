@@ -40,20 +40,22 @@ Tất cả hạ tầng cốt lõi **bắt buộc** phải đăng ký bằng tài
    - Tạo khóa JSON mới (**Keys -> Add Key -> JSON**), lưu an toàn.
 3. Mở file Google Sheet danh sách thành viên CLB (chế độ **Private / Hạn chế**, không công khai link):
    - Nhấn **Share**, dán địa chỉ `client_email` của Service Account và cấp quyền **Viewer (Chỉ xem)**.
-4. Chuẩn hóa 6 cột đầu tiên trong Sheet (khớp `GOOGLE_SHEETS_RANGE=Sheet1!A:F`):
-   - Cột A: `email` (bắt buộc, email Google thành viên)
-   - Cột B: `full_name` (họ và tên)
-   - Cột C: `role` (`editor` hoặc `member`)
-   - Cột D: `status` (`active`, `alumni`, hoặc `locked`)
-   - Cột E: `is_bcn` (`true`/`false` hoặc `1`/`0`, dùng cho quyền BCN ở các plugin như Logo Contest)
-   - Cột F: `position_label` (chức vụ hiển thị, ví dụ `Trưởng ban Chuyên môn`)
+4. Chuẩn hóa 6 cột đầu tiên trong Sheet (khớp `GOOGLE_SHEETS_RANGE=Sheet1!A:F`; parser đối chiếu theo tên tiêu đề chuẩn không phân biệt hoa thường/dấu):
+   - Cột A: `Email` (`Email` hoặc `E-mail` — bắt buộc, khóa chính)
+   - Cột B: `Họ tên` (chấp nhận `Họ tên`, `Họ và tên`, `Full name`, `Fullname`, `Tên` — lưu ý tên cột `full_name` có dấu gạch dưới `_` **không** khớp)
+   - Cột C: `Vai trò` (`Vai trò` hoặc `Role`: nhận `Editor` / `Biên tập` / `Biên tập viên` -> `editor`; để trống hoặc giá trị khác mặc định `member`; cột này không bao giờ cấp quyền Admin)
+   - Cột D: `Ban` (`Ban` hoặc `Department` -> `department`)
+   - Cột E: `Khóa/Gen` (chấp nhận `Khóa/Gen`, `Khóa`, `Gen`, `Generation` -> `generation`)
+   - Cột F: `Trạng thái` (`Trạng thái` hoặc `Status`: `Hoạt động` / để trống -> `active`; `Cựu thành viên` / `Đã rời` / `Alumni` -> `alumni`)
 5. Điền biến môi trường:
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL` = giá trị `client_email`
    - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` = giá trị `private_key` (giữ nguyên ký tự `\n` khi dán lên Vercel/Docker env)
    - `GOOGLE_SHEETS_ID` = ID trên URL Google Sheet
    - `GOOGLE_SHEETS_RANGE` = `Sheet1!A:F` (hoặc tên tab tương ứng)
 
-> **Lưu ý đồng bộ**: Thành viên có `status = 'active'` trong DB nhưng không còn trên Sheet sẽ tự động chuyển sang `alumni` (trừ trường hợp đã bật `status_override = true` trên Admin Dashboard). Các trường `role_override` và `status_override` bảo toàn chỉnh sửa thủ công khỏi bị ghi đè bởi lần đồng bộ tiếp theo.
+> **Lưu ý đồng bộ**:
+> - Thành viên có `status = 'active'` trong DB nhưng không còn trên Sheet sẽ tự động chuyển sang `alumni` (trừ trường hợp đã bật `status_override = true` trên Admin Dashboard).
+> - Các trường `is_bcn`, `position_label` (nhãn chức vụ hiển thị) và trạng thái khóa kỷ luật `locked` **không** đồng bộ từ Google Sheets — chúng được quản lý trực tiếp trong **Cổng Admin ẩn** (`PATCH /api/admin/members/[id]`), kèm cờ `role_override` và `status_override` để giữ nguyên giá trị chỉnh tay qua các lần sync hằng ngày.
 
 ---
 
@@ -154,7 +156,7 @@ npx tsx scripts/seed-root-admin.ts
 Thực hiện đầy đủ các bước sau vào mỗi kỳ chuyển giao Ban Chủ nhiệm:
 
 - [ ] **Tài khoản chung CLB**: Đổi mật khẩu email chung CLB, cập nhật số điện thoại/2FA khôi phục của BCN mới; rà soát thành viên trong GitHub Org, Vercel Team, Supabase Org và Google Cloud Project, gỡ quyền người đã rời BCN.
-- [ ] **Danh sách thành viên (Google Sheet)**: Cập nhật danh sách nhiệm kỳ mới (email, `role`, `status`, `is_bcn`, `position_label`). Vào `<ADMIN_GATE_PATH>/dashboard` bấm **Đồng bộ ngay** (`POST /api/admin/whitelist/sync`) và kiểm tra `whitelist_sync_logs`.
+- [ ] **Danh sách thành viên (Google Sheet & Cổng Admin ẩn)**: Cập nhật danh sách nhiệm kỳ mới trên Google Sheet theo đúng 6 cột (`Email`, `Họ tên`, `Vai trò`, `Ban`, `Khóa/Gen`, `Trạng thái`). Vào `<ADMIN_GATE_PATH>/dashboard` bấm **Đồng bộ ngay** (`POST /api/admin/whitelist/sync`), kiểm tra `whitelist_sync_logs`, sau đó cập nhật `is_bcn`, `position_label` và trạng thái `locked` (nếu có) trực tiếp trong tab quản lý thành viên (`PATCH /api/admin/members/[id]`).
 - [ ] **Xác nhận quyền Alumni**: Thành viên khóa trước chuyển sang `alumni` vẫn xem được sự kiện nội bộ đã tham gia nhưng nút đăng ký bị khóa với thông báo `"Hoạt động chỉ dành cho thành viên đang hoạt động"`.
 - [ ] **Bàn giao Root Admin**:
   - Đăng nhập (hoặc khôi phục tại `<ADMIN_GATE_PATH>/recovery`) để đổi mật khẩu Root Admin.
