@@ -1,3 +1,4 @@
+import { cachedPublicRead, invalidatePublicCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { InternalViewer } from '@/modules/auth/guards';
 import { ALUMNI_DISABLED_CTA_MESSAGE, type CoreMemberSession } from '@/modules/auth/types';
@@ -596,30 +597,15 @@ function toSummaryDto(
   };
 }
 
-/**
- * Lists published (`open` / `ended`) events visible to the current viewer,
- * hiding `draft` events from everyone and hiding `internal` events from guests/locked users.
- */
-export async function listEventsForViewer(
-  viewer: CoreMemberSession | null,
-  options: ListEventsFilter = {},
-  repoOrDeps?: EventRepo | EventServiceDeps,
-): Promise<EventSummaryDto[]> {
-  const { repo, storageClient } = resolveDeps(repoOrDeps);
-  const allowInternal = canViewerAccessInternal(viewer);
-  const allEvents = await repo.listAll();
-
+function filterEventSummaries(
+  summaries: EventSummaryDto[],
+  options: ListEventsFilter,
+): EventSummaryDto[] {
   const normalizedSearch = options.search?.trim().toLowerCase();
   const normalizedTag = options.tag?.trim().toLowerCase();
   const normalizedType = options.eventType?.trim().toLowerCase();
 
-  const filtered = allEvents.filter((event) => {
-    if (event.lifecycleStatus === 'draft') {
-      return false;
-    }
-    if (event.visibility === 'internal' && !allowInternal) {
-      return false;
-    }
+  return summaries.filter((event) => {
     if (options.visibility && event.visibility !== options.visibility) {
       return false;
     }
@@ -643,9 +629,62 @@ export async function listEventsForViewer(
     }
     return true;
   });
+}
 
-  return Promise.all(
-    filtered.map(async (event) => {
+/**
+ * Lists published (`open` / `ended`) events visible to the current viewer,
+ * hiding `draft` events from everyone and hiding `internal` events from guests/locked users.
+ * Strictly public guest reads use Next.js Data Cache (`public-events` tag); authenticated
+ * internal reads always query live data and fresh signed URLs.
+ */
+export async function listEventsForViewer(
+  viewer: CoreMemberSession | null,
+  options: ListEventsFilter = {},
+  repoOrDeps?: EventRepo | EventServiceDeps,
+): Promise<EventSummaryDto[]> {
+  const allowInternal = canViewerAccessInternal(viewer);
+
+  if (!repoOrDeps && !allowInternal) {
+    const publicSummaries = await cachedPublicRead(
+      ['public', 'events-list'],
+      'public-events',
+      async () => {
+        const { repo, storageClient } = resolveDeps();
+        const allEvents = await repo.listAll();
+        const publicEvents = allEvents.filter(
+          (event) => event.lifecycleStatus !== 'draft' && event.visibility === 'public',
+        );
+        return Promise.all(
+          publicEvents.map(async (event) => {
+            const resolvedCover = await resolveMediaUrl(
+              event.coverImageUrl,
+              { allowInternal: false },
+              storageClient,
+            );
+            return toSummaryDto(event, resolvedCover);
+          }),
+        );
+      },
+    );
+
+    return filterEventSummaries(publicSummaries, options);
+  }
+
+  const { repo, storageClient } = resolveDeps(repoOrDeps);
+  const allEvents = await repo.listAll();
+
+  const visibleEvents = allEvents.filter((event) => {
+    if (event.lifecycleStatus === 'draft') {
+      return false;
+    }
+    if (event.visibility === 'internal' && !allowInternal) {
+      return false;
+    }
+    return true;
+  });
+
+  const summaries = await Promise.all(
+    visibleEvents.map(async (event) => {
       const resolvedCover = await resolveMediaUrl(
         event.coverImageUrl,
         { allowInternal },
@@ -654,6 +693,8 @@ export async function listEventsForViewer(
       return toSummaryDto(event, resolvedCover);
     }),
   );
+
+  return filterEventSummaries(summaries, options);
 }
 
 /**
@@ -957,6 +998,7 @@ export async function upsertEvent(
       if (!updated) {
         throw new EventNotFoundError();
       }
+      invalidatePublicCache('public-events');
       return updated;
     } catch (error) {
       if (migrationRollback) {
@@ -1045,7 +1087,9 @@ export async function upsertEvent(
   };
 
   try {
-    return await repo.create(createPayload);
+    const created = await repo.create(createPayload);
+    invalidatePublicCache('public-events');
+    return created;
   } catch (error) {
     if (createMigrationRollback) {
       try {
@@ -1077,7 +1121,11 @@ export async function deleteEvent(
   deps?: EventRepo | EventServiceDeps,
 ): Promise<boolean> {
   const { repo } = resolveDeps(deps);
-  return repo.deleteById(id);
+  const deleted = await repo.deleteById(id);
+  if (deleted) {
+    invalidatePublicCache('public-events');
+  }
+  return deleted;
 }
 
 export { INTERNAL_MEDIA_PREFIX, PUBLIC_MEDIA_PREFIX };

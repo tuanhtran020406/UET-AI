@@ -7,11 +7,8 @@ import { ProjectCard } from '@/components/projects/ProjectCard';
 import { getClubSettings } from '@/modules/club/repository';
 import { safeGetCoreMemberSession } from '@/modules/pages/data';
 import { PROJECT_CATEGORY_LABELS, toSiteFooterSettings } from '@/modules/pages/view-helpers';
-import {
-  getAvailableProjectCategories,
-  listPublicProjects,
-} from '@/modules/projects/repository';
-import type { ProjectCategory } from '@/modules/projects/schemas';
+import { listPublicProjects } from '@/modules/projects/repository';
+import { PROJECT_CATEGORIES, type ProjectCategory } from '@/modules/projects/schemas';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,11 +42,13 @@ export default async function DuAnPage({
   const resolved = await searchParams;
   const member = await safeGetCoreMemberSession();
 
-  const [settings, availableCategories, allPublished] = await Promise.all([
+  const [settings, allPublished] = await Promise.all([
     getClubSettings(),
-    getAvailableProjectCategories(),
     listPublicProjects(),
   ]);
+
+  const publishedCategorySet = new Set(allPublished.map((p) => p.category));
+  const availableCategories = PROJECT_CATEGORIES.filter((c) => publishedCategorySet.has(c));
 
   const activeCategory = availableCategories.find((c) => c === resolved.category);
 

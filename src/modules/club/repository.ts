@@ -1,3 +1,4 @@
+import { cachedPublicRead, invalidatePublicCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { resolveMediaUrl, type StorageAdminLike } from '@/modules/media/storage';
 import {
@@ -795,17 +796,25 @@ export function createSupabaseClubRepo(): ClubRepo {
 export async function getClubSettings(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<ClubSettingsRecord> {
-  const { repo } = tryResolvePublicClubDeps(repoOrDeps);
-  if (!repo) {
-    return { ...DEFAULT_CLUB_SETTINGS };
+  const load = async (): Promise<ClubSettingsRecord> => {
+    const { repo } = tryResolvePublicClubDeps(repoOrDeps);
+    if (!repo) {
+      return { ...DEFAULT_CLUB_SETTINGS };
+    }
+
+    try {
+      const row = await repo.getSettings();
+      return row ?? { ...DEFAULT_CLUB_SETTINGS };
+    } catch {
+      return { ...DEFAULT_CLUB_SETTINGS };
+    }
+  };
+
+  if (repoOrDeps) {
+    return load();
   }
 
-  try {
-    const row = await repo.getSettings();
-    return row ?? { ...DEFAULT_CLUB_SETTINGS };
-  } catch {
-    return { ...DEFAULT_CLUB_SETTINGS };
-  }
+  return cachedPublicRead(['public', 'club-settings'], 'club-settings', load);
 }
 
 /**
@@ -816,7 +825,9 @@ export async function updateClubSettings(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<ClubSettingsRecord> {
   const { repo } = resolveClubDeps(repoOrDeps);
-  return repo.updateSettings(input);
+  const updated = await repo.updateSettings(input);
+  invalidatePublicCache('club-settings');
+  return updated;
 }
 
 /**
@@ -825,25 +836,33 @@ export async function updateClubSettings(
 export async function listActiveOrgMembers(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<ClubOrgMemberRecord[]> {
-  const { repo, storageClient } = tryResolvePublicClubDeps(repoOrDeps);
-  if (!repo) {
-    return [];
+  const load = async (): Promise<ClubOrgMemberRecord[]> => {
+    const { repo, storageClient } = tryResolvePublicClubDeps(repoOrDeps);
+    if (!repo) {
+      return [];
+    }
+
+    let all: ClubOrgMemberRecord[];
+    try {
+      all = await repo.listOrgMembers();
+    } catch {
+      return [];
+    }
+
+    const active = all.filter((m) => m.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+    return Promise.all(
+      active.map(async (member) => ({
+        ...member,
+        avatarUrl: await safeResolvePublicMediaUrl(member.avatarUrl, storageClient),
+      })),
+    );
+  };
+
+  if (repoOrDeps) {
+    return load();
   }
 
-  let all: ClubOrgMemberRecord[];
-  try {
-    all = await repo.listOrgMembers();
-  } catch {
-    return [];
-  }
-
-  const active = all.filter((m) => m.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
-  return Promise.all(
-    active.map(async (member) => ({
-      ...member,
-      avatarUrl: await safeResolvePublicMediaUrl(member.avatarUrl, storageClient),
-    })),
-  );
+  return cachedPublicRead(['public', 'org-members'], 'org-members', load);
 }
 
 export async function listAllOrgMembersForCms(
@@ -886,11 +905,12 @@ export async function upsertOrgMember(
     if (!updated) {
       throw new ClubNotFoundError('Không tìm thấy nhân sự tổ chức');
     }
+    invalidatePublicCache('org-members');
     return updated;
   }
 
   const parsed = clubOrgMemberUpsertSchema.parse(input);
-  return repo.createOrgMember({
+  const created = await repo.createOrgMember({
     fullName: parsed.fullName,
     roleTitle: parsed.roleTitle,
     groupType: parsed.groupType,
@@ -900,6 +920,8 @@ export async function upsertOrgMember(
     sortOrder: parsed.sortOrder,
     isActive: parsed.isActive,
   });
+  invalidatePublicCache('org-members');
+  return created;
 }
 
 export async function deleteOrgMember(
@@ -907,7 +929,11 @@ export async function deleteOrgMember(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<boolean> {
   const { repo } = resolveClubDeps(repoOrDeps);
-  return repo.deleteOrgMember(id);
+  const deleted = await repo.deleteOrgMember(id);
+  if (deleted) {
+    invalidatePublicCache('org-members');
+  }
+  return deleted;
 }
 
 /**
@@ -916,17 +942,25 @@ export async function deleteOrgMember(
 export async function listPublishedFaqs(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<ClubFaqRecord[]> {
-  const { repo } = tryResolvePublicClubDeps(repoOrDeps);
-  if (!repo) {
-    return [];
+  const load = async (): Promise<ClubFaqRecord[]> => {
+    const { repo } = tryResolvePublicClubDeps(repoOrDeps);
+    if (!repo) {
+      return [];
+    }
+
+    try {
+      const all = await repo.listFaqs();
+      return all.filter((faq) => faq.isPublished).sort((a, b) => a.sortOrder - b.sortOrder);
+    } catch {
+      return [];
+    }
+  };
+
+  if (repoOrDeps) {
+    return load();
   }
 
-  try {
-    const all = await repo.listFaqs();
-    return all.filter((faq) => faq.isPublished).sort((a, b) => a.sortOrder - b.sortOrder);
-  } catch {
-    return [];
-  }
+  return cachedPublicRead(['public', 'faqs'], 'faqs', load);
 }
 
 export async function listAllFaqsForCms(
@@ -965,16 +999,19 @@ export async function upsertFaq(
     if (!updated) {
       throw new ClubNotFoundError('Không tìm thấy câu hỏi thường gặp');
     }
+    invalidatePublicCache('faqs');
     return updated;
   }
 
   const parsed = clubFaqUpsertSchema.parse(input);
-  return repo.createFaq({
+  const created = await repo.createFaq({
     question: parsed.question,
     answerMd: parsed.answerMd,
     sortOrder: parsed.sortOrder,
     isPublished: parsed.isPublished,
   });
+  invalidatePublicCache('faqs');
+  return created;
 }
 
 export async function deleteFaq(
@@ -982,7 +1019,11 @@ export async function deleteFaq(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<boolean> {
   const { repo } = resolveClubDeps(repoOrDeps);
-  return repo.deleteFaq(id);
+  const deleted = await repo.deleteFaq(id);
+  if (deleted) {
+    invalidatePublicCache('faqs');
+  }
+  return deleted;
 }
 
 /**
@@ -991,25 +1032,33 @@ export async function deleteFaq(
 export async function listActivePartners(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<PartnerRecord[]> {
-  const { repo, storageClient } = tryResolvePublicClubDeps(repoOrDeps);
-  if (!repo) {
-    return [];
+  const load = async (): Promise<PartnerRecord[]> => {
+    const { repo, storageClient } = tryResolvePublicClubDeps(repoOrDeps);
+    if (!repo) {
+      return [];
+    }
+
+    let all: PartnerRecord[];
+    try {
+      all = await repo.listPartners();
+    } catch {
+      return [];
+    }
+
+    const active = all.filter((p) => p.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+    return Promise.all(
+      active.map(async (partner) => ({
+        ...partner,
+        logoUrl: await safeResolvePublicMediaUrl(partner.logoUrl, storageClient),
+      })),
+    );
+  };
+
+  if (repoOrDeps) {
+    return load();
   }
 
-  let all: PartnerRecord[];
-  try {
-    all = await repo.listPartners();
-  } catch {
-    return [];
-  }
-
-  const active = all.filter((p) => p.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
-  return Promise.all(
-    active.map(async (partner) => ({
-      ...partner,
-      logoUrl: await safeResolvePublicMediaUrl(partner.logoUrl, storageClient),
-    })),
-  );
+  return cachedPublicRead(['public', 'partners'], 'partners', load);
 }
 
 export async function listAllPartnersForCms(
@@ -1051,11 +1100,12 @@ export async function upsertPartner(
     if (!updated) {
       throw new ClubNotFoundError('Không tìm thấy đối tác');
     }
+    invalidatePublicCache('partners');
     return updated;
   }
 
   const parsed = partnerUpsertSchema.parse(input);
-  return repo.createPartner({
+  const created = await repo.createPartner({
     name: parsed.name,
     partnerType: parsed.partnerType,
     logoUrl: parsed.logoUrl ?? null,
@@ -1064,6 +1114,8 @@ export async function upsertPartner(
     sortOrder: parsed.sortOrder,
     isActive: parsed.isActive,
   });
+  invalidatePublicCache('partners');
+  return created;
 }
 
 export async function deletePartner(
@@ -1071,5 +1123,9 @@ export async function deletePartner(
   repoOrDeps?: ClubRepo | ClubServiceDeps,
 ): Promise<boolean> {
   const { repo } = resolveClubDeps(repoOrDeps);
-  return repo.deletePartner(id);
+  const deleted = await repo.deletePartner(id);
+  if (deleted) {
+    invalidatePublicCache('partners');
+  }
+  return deleted;
 }

@@ -432,3 +432,28 @@ create policy "internal_media_deny_direct_access"
   to anon, authenticated
   using (bucket_id <> 'internal-media')
   with check (bucket_id <> 'internal-media');
+
+-- ============================================================================
+-- Schema & Table Privileges (required alongside RLS on strict Postgres setups)
+-- ============================================================================
+
+grant usage on schema public to anon, authenticated, service_role;
+
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant all privileges on all routines in schema public to service_role;
+
+grant select on
+  public.events,
+  public.event_resources,
+  public.projects,
+  public.club_settings,
+  public.club_org_members,
+  public.club_faqs,
+  public.partners
+to anon, authenticated;
+
+grant select on public.members to authenticated;
+
+revoke all on public.admin_accounts, public.admin_recovery_codes, public.whitelist_sync_logs from anon, authenticated;
+

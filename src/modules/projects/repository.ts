@@ -1,3 +1,4 @@
+import { cachedPublicRead, invalidatePublicCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { resolveMediaUrl, type StorageAdminLike } from '@/modules/media/storage';
 import {
@@ -381,6 +382,41 @@ export function createSupabaseProjectRepo(): ProjectRepo {
   };
 }
 
+async function loadAllPublishedProjectsPublic(
+  repoOrDeps?: ProjectRepo | ProjectServiceDeps,
+): Promise<ProjectRecord[]> {
+  const load = async (): Promise<ProjectRecord[]> => {
+    const { repo, storageClient } = tryResolvePublicProjectDeps(repoOrDeps);
+    if (!repo) {
+      return [];
+    }
+
+    let allProjects: ProjectRecord[];
+    try {
+      allProjects = await repo.listAll();
+    } catch {
+      return [];
+    }
+
+    const published = allProjects
+      .filter((project) => project.isPublished)
+      .sort(sortProjectsFeaturedNewest);
+
+    return Promise.all(
+      published.map(async (project) => ({
+        ...project,
+        coverImageUrl: await safeResolvePublicCoverUrl(project.coverImageUrl, storageClient),
+      })),
+    );
+  };
+
+  if (repoOrDeps) {
+    return load();
+  }
+
+  return cachedPublicRead(['public', 'projects'], 'projects', load);
+}
+
 /**
  * Lists published public projects, supporting optional category, year, and featured filters.
  * Orders featured items first, then newest by year and creation time.
@@ -389,42 +425,20 @@ export async function listPublicProjects(
   filter: ListPublicProjectsFilter = {},
   repoOrDeps?: ProjectRepo | ProjectServiceDeps,
 ): Promise<ProjectRecord[]> {
-  const { repo, storageClient } = tryResolvePublicProjectDeps(repoOrDeps);
-  if (!repo) {
-    return [];
-  }
+  const published = await loadAllPublishedProjectsPublic(repoOrDeps);
 
-  let allProjects: ProjectRecord[];
-  try {
-    allProjects = await repo.listAll();
-  } catch {
-    return [];
-  }
-
-  const filtered = allProjects
-    .filter((project) => {
-      if (!project.isPublished) {
-        return false;
-      }
-      if (filter.category && project.category !== filter.category) {
-        return false;
-      }
-      if (filter.year !== undefined && project.year !== filter.year) {
-        return false;
-      }
-      if (filter.featuredOnly && !project.isFeatured) {
-        return false;
-      }
-      return true;
-    })
-    .sort(sortProjectsFeaturedNewest);
-
-  return Promise.all(
-    filtered.map(async (project) => ({
-      ...project,
-      coverImageUrl: await safeResolvePublicCoverUrl(project.coverImageUrl, storageClient),
-    })),
-  );
+  return published.filter((project) => {
+    if (filter.category && project.category !== filter.category) {
+      return false;
+    }
+    if (filter.year !== undefined && project.year !== filter.year) {
+      return false;
+    }
+    if (filter.featuredOnly && !project.isFeatured) {
+      return false;
+    }
+    return true;
+  });
 }
 
 /**
@@ -433,23 +447,11 @@ export async function listPublicProjects(
 export async function getAvailableProjectCategories(
   repoOrDeps?: ProjectRepo | ProjectServiceDeps,
 ): Promise<ProjectCategory[]> {
-  const { repo } = tryResolvePublicProjectDeps(repoOrDeps);
-  if (!repo) {
-    return [];
-  }
-
-  let allProjects: ProjectRecord[];
-  try {
-    allProjects = await repo.listAll();
-  } catch {
-    return [];
-  }
+  const published = await loadAllPublishedProjectsPublic(repoOrDeps);
 
   const activeCategories = new Set<ProjectCategory>();
-  for (const project of allProjects) {
-    if (project.isPublished) {
-      activeCategories.add(project.category);
-    }
+  for (const project of published) {
+    activeCategories.add(project.category);
   }
 
   return PROJECT_CATEGORIES.filter((category) => activeCategories.has(category));
@@ -554,11 +556,12 @@ export async function upsertProject(
     if (!updated) {
       throw new ProjectNotFoundError();
     }
+    invalidatePublicCache('projects');
     return updated;
   }
 
   const parsed = projectUpsertSchema.parse(input);
-  return repo.create({
+  const created = await repo.create({
     slug: parsed.slug,
     category: parsed.category,
     title: parsed.title,
@@ -576,6 +579,8 @@ export async function upsertProject(
     isFeatured: parsed.isFeatured,
     isPublished: parsed.isPublished,
   });
+  invalidatePublicCache('projects');
+  return created;
 }
 
 /**
@@ -586,5 +591,9 @@ export async function deleteProject(
   repoOrDeps?: ProjectRepo | ProjectServiceDeps,
 ): Promise<boolean> {
   const { repo } = resolveProjectDeps(repoOrDeps);
-  return repo.deleteById(id);
+  const deleted = await repo.deleteById(id);
+  if (deleted) {
+    invalidatePublicCache('projects');
+  }
+  return deleted;
 }

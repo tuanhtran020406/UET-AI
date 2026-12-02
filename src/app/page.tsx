@@ -20,13 +20,15 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const member = await safeGetCoreMemberSession();
 
-  const [settings, events, featuredProjects, games, partners] = await Promise.all([
+  const [settings, events, allProjects, partners] = await Promise.all([
     getClubSettings(),
     safeListEventsForViewer(member),
-    listPublicProjects({ featuredOnly: true }),
-    listPublicProjects({ category: 'game' }),
+    listPublicProjects(),
     listActivePartners(),
   ]);
+
+  const featuredProjects = allProjects.filter((project) => project.isFeatured);
+  const games = allProjects.filter((project) => project.category === 'game');
 
   const recruitmentHref =
     settings.recruitmentEnabled && settings.recruitmentUrl

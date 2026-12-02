@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import {
@@ -175,6 +176,19 @@ export async function resolveWhitelistedMember(
  * so role downgrades or account locks take effect immediately.
  */
 export async function getCoreMemberSession(): Promise<CoreMemberSession | null> {
+  // Fast path: anonymous visitors with no Supabase auth cookie skip network verification.
+  try {
+    const cookieStore = await cookies();
+    const hasSupabaseCookie = cookieStore
+      .getAll()
+      .some((cookie) => cookie.name.startsWith('sb-'));
+    if (!hasSupabaseCookie) {
+      return null;
+    }
+  } catch {
+    // Outside Next.js request context (e.g., unit tests mocking createSupabaseServerClient)
+  }
+
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },

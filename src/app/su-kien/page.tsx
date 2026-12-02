@@ -61,16 +61,31 @@ export default async function SuKienPage({
   const activeTag = resolved.tag?.trim() || undefined;
   const activeSearch = resolved.q?.trim() || undefined;
 
-  const [settings, allAccessibleEvents, filteredEvents] = await Promise.all([
+  const [settings, allAccessibleEvents] = await Promise.all([
     getClubSettings(),
     safeListEventsForViewer(member),
-    safeListEventsForViewer(member, {
-      visibility: activeVisibility,
-      lifecycleStatus: activeStatus,
-      tag: activeTag,
-      search: activeSearch,
-    }),
   ]);
+
+  const normalizedTag = activeTag?.toLowerCase();
+  const normalizedSearch = activeSearch?.toLowerCase();
+  const filteredEvents = allAccessibleEvents.filter((event) => {
+    if (activeVisibility && event.visibility !== activeVisibility) {
+      return false;
+    }
+    if (activeStatus && event.lifecycleStatus !== activeStatus) {
+      return false;
+    }
+    if (normalizedTag && !event.tags.some((t) => t.toLowerCase() === normalizedTag)) {
+      return false;
+    }
+    if (normalizedSearch) {
+      const haystack = `${event.title} ${event.summary} ${event.tags.join(' ')}`.toLowerCase();
+      if (!haystack.includes(normalizedSearch)) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   const openCount = allAccessibleEvents.filter((e) => e.lifecycleStatus === 'open').length;
   const endedCount = allAccessibleEvents.filter((e) => e.lifecycleStatus === 'ended').length;
