@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { invalidateInternalCache } from '@/lib/cache/public-cache';
 import { getServerEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { timingSafeEqualText } from '@/modules/admin-auth/crypto';
@@ -339,6 +340,8 @@ export async function syncWhitelist(
       movedToAlumniCount: missingActiveIds.length,
       errorMessage: null,
     });
+
+    invalidateInternalCache('member-auth', 'internal-directory');
 
     return {
       ok: true,

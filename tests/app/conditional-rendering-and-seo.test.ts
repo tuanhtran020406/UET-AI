@@ -8,6 +8,7 @@ import {
   buildPublicSitemapEntries,
   computeVisibleHomeBlocks,
   resolvePublicAppUrl,
+  selectHomeShowcaseProjects,
   toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 import type { ProjectRecord } from '@/modules/projects/schemas';
@@ -340,6 +341,36 @@ describe('computeVisibleHomeBlocks', () => {
       showPartners: true,
       visibleSections: ['stats', 'events', 'games', 'partners'],
     });
+  });
+});
+
+describe('selectHomeShowcaseProjects', () => {
+  it('excludes featured games from featuredProjects to prevent duplicate cards and caps Game Library preview at 3', () => {
+    const allProjects: ProjectRecord[] = [
+      makeProject({ id: 'ai-1', slug: 'ai-1', category: 'ai_project', isFeatured: true }),
+      makeProject({ id: 'game-1', slug: 'game-1', category: 'game', title: 'Cuộc đua tối ưu', isFeatured: true }),
+      makeProject({ id: 'game-2', slug: 'game-2', category: 'game', title: 'Game 2', isFeatured: false }),
+      makeProject({ id: 'game-3', slug: 'game-3', category: 'game', title: 'Game 3', isFeatured: false }),
+      makeProject({ id: 'game-4', slug: 'game-4', category: 'game', title: 'Game 4', isFeatured: false }),
+    ];
+
+    const result = selectHomeShowcaseProjects(allProjects);
+
+    expect(result.featuredProjects.map((p) => p.id)).toEqual(['ai-1']);
+    expect(result.highlightedProjects.map((p) => p.id)).toEqual(['ai-1']);
+    expect(result.games.map((p) => p.id)).toEqual(['game-1', 'game-2', 'game-3', 'game-4']);
+    expect(result.featuredGames.map((p) => p.id)).toEqual(['game-1', 'game-2', 'game-3']);
+    expect(result.remainingGamesCount).toBe(1);
+  });
+
+  it('returns empty featuredProjects when only featured games exist', () => {
+    const result = selectHomeShowcaseProjects([
+      makeProject({ id: 'game-1', slug: 'game-1', category: 'game', isFeatured: true }),
+    ]);
+
+    expect(result.featuredProjects).toEqual([]);
+    expect(result.featuredGames).toHaveLength(1);
+    expect(result.remainingGamesCount).toBe(0);
   });
 });
 

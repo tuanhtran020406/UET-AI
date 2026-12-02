@@ -1,4 +1,5 @@
 import { getServerEnv } from '@/lib/env';
+import { invalidateInternalCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   decryptTotpSecret,
@@ -229,6 +230,7 @@ export function createSupabaseAdminAccountRepo(): AdminAccountRepo {
       if (error) {
         throw new Error(`Failed to create admin account: ${error.message}`);
       }
+      invalidateInternalCache('admin-auth');
       return mapAdminRow(data as DbAdminAccountRow);
     },
 
@@ -254,6 +256,7 @@ export function createSupabaseAdminAccountRepo(): AdminAccountRepo {
       if (error) {
         throw new Error(`Failed to update admin account: ${error.message}`);
       }
+      invalidateInternalCache('admin-auth');
       return mapAdminRow(data as DbAdminAccountRow);
     },
 
@@ -262,6 +265,7 @@ export function createSupabaseAdminAccountRepo(): AdminAccountRepo {
       if (error) {
         throw new Error(`Failed to delete admin account: ${error.message}`);
       }
+      invalidateInternalCache('admin-auth');
     },
 
     async listUnusedRecoveryCodes(adminId) {

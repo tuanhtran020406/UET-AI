@@ -11,6 +11,7 @@ import {
   computeVisibleHomeBlocks,
   sanitizeActionHref,
   sanitizeExternalHttpUrl,
+  selectHomeShowcaseProjects,
   toSiteFooterSettings,
 } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
@@ -27,8 +28,8 @@ export default async function HomePage() {
     listActivePartners(),
   ]);
 
-  const featuredProjects = allProjects.filter((project) => project.isFeatured);
-  const games = allProjects.filter((project) => project.category === 'game');
+  const { featuredProjects, highlightedProjects, games, featuredGames, remainingGamesCount } =
+    selectHomeShowcaseProjects(allProjects);
 
   const recruitmentHref =
     settings.recruitmentEnabled && settings.recruitmentUrl
@@ -44,8 +45,6 @@ export default async function HomePage() {
   });
 
   const latestEvents = events.slice(0, 3);
-  const highlightedProjects = featuredProjects.slice(0, 4);
-  const featuredGames = games.slice(0, 2);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
@@ -230,13 +229,18 @@ export default async function HomePage() {
                     className="flex h-full flex-col justify-between border-sky-200 bg-gradient-to-br from-[#FFFFFF] to-[#E0F2FE]/50 p-6"
                   >
                     <div className="space-y-3">
-                      <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white">
-                        <Gamepad2 className="h-5 w-5" aria-hidden="true" />
-                      </span>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white">
+                          <Gamepad2 className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <span className="inline-flex items-center rounded-full border border-sky-200 bg-[#FFFFFF] px-3 py-1 text-xs font-semibold text-[var(--brand-primary-hover)]">
+                          {games.length} trò chơi
+                        </span>
+                      </div>
                       <h3 className="text-xl font-bold text-[#1E293B]">Thư viện Trò chơi</h3>
                       <p className="text-sm leading-relaxed text-[#475569]">
-                        Trải nghiệm {games.length} trò chơi tương tác và demo AI trực quan do thành
-                        viên UET AI xây dựng.
+                        Trải nghiệm các trò chơi tương tác và demo AI trực quan do thành viên UET
+                        AI xây dựng.
                       </p>
 
                       <ul className="space-y-2 pt-1">
@@ -267,6 +271,12 @@ export default async function HomePage() {
                           );
                         })}
                       </ul>
+
+                      {remainingGamesCount > 0 ? (
+                        <p className="text-xs font-medium text-[#475569]">
+                          +{remainingGamesCount} trò chơi khác trong thư viện
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="pt-5">

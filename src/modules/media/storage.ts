@@ -41,6 +41,13 @@ export interface StorageBucketLike {
     path: string,
     expiresIn: number,
   ): Promise<{ data: { signedUrl: string } | null; error: StorageErrorLike }>;
+  createSignedUrls?(
+    paths: string[],
+    expiresIn: number,
+  ): Promise<{
+    data: Array<{ path: string | null; signedUrl: string | null; error: string | null }> | null;
+    error: StorageErrorLike;
+  }>;
 }
 
 export interface StorageAdminLike {
@@ -263,6 +270,84 @@ export async function resolveMediaUrl(
   } catch {
     return null;
   }
+}
+
+/**
+ * Batch-resolves an array of stored media references into renderable URLs.
+ * Uses Supabase Storage `createSignedUrls` to sign all unique `internal-media:`
+ * paths in a single HTTP round-trip when supported by the storage client.
+ */
+export async function resolveMediaUrls(
+  refsOrUrls: ReadonlyArray<string | null | undefined>,
+  opts: { allowInternal: boolean },
+  storageClient?: StorageAdminLike,
+): Promise<Array<string | null>> {
+  if (refsOrUrls.length === 0) {
+    return [];
+  }
+
+  const uniqueInternalPaths = new Set<string>();
+  if (opts.allowInternal) {
+    for (const raw of refsOrUrls) {
+      const trimmed = raw?.trim();
+      if (!trimmed || !trimmed.startsWith(INTERNAL_MEDIA_PREFIX)) continue;
+      const ref = parseStorageMediaRef(trimmed);
+      if (ref && ref.bucket === 'internal-media') {
+        uniqueInternalPaths.add(ref.path);
+      }
+    }
+  }
+
+  const signedByPath = new Map<string, string | null>();
+  let client: StorageAdminLike | undefined = storageClient;
+
+  if (opts.allowInternal && uniqueInternalPaths.size > 0) {
+    client = client ?? createSupabaseStorageAdmin();
+    const internalBucket = client.from('internal-media');
+    const paths = Array.from(uniqueInternalPaths);
+
+    if (typeof internalBucket.createSignedUrls === 'function') {
+      const { data, error } = await internalBucket.createSignedUrls(
+        paths,
+        INTERNAL_SIGNED_URL_TTL_SECONDS,
+      );
+      if (!error && Array.isArray(data)) {
+        for (let i = 0; i < data.length; i++) {
+          const item = data[i];
+          const key = item?.path ?? paths[i];
+          if (key) {
+            signedByPath.set(key, item?.signedUrl && !item.error ? item.signedUrl : null);
+          }
+        }
+      }
+    } else {
+      await Promise.all(
+        paths.map(async (path) => {
+          const { data, error } = await internalBucket.createSignedUrl(
+            path,
+            INTERNAL_SIGNED_URL_TTL_SECONDS,
+          );
+          signedByPath.set(path, !error && data?.signedUrl ? data.signedUrl : null);
+        }),
+      );
+    }
+  }
+
+  return Promise.all(
+    refsOrUrls.map(async (raw) => {
+      const trimmed = raw?.trim();
+      if (!trimmed) return null;
+
+      if (trimmed.startsWith(INTERNAL_MEDIA_PREFIX)) {
+        if (!opts.allowInternal) return null;
+        const ref = parseStorageMediaRef(trimmed);
+        if (!ref || ref.bucket !== 'internal-media') return null;
+        return signedByPath.get(ref.path) ?? null;
+      }
+
+      return resolveMediaUrl(trimmed, opts, client);
+    }),
+  );
 }
 
 /**

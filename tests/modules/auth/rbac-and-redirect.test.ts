@@ -54,6 +54,7 @@ import {
   requireRootAdmin,
 } from '@/modules/auth/guards';
 import {
+  extractSupabaseAccessTokenFromCookies,
   getCoreMemberSession,
   resolveWhitelistedMember,
   type MemberLookupRepo,
@@ -811,6 +812,44 @@ describe('Revoked / deactivated Sub-admin JWT enforcement across guards, session
       status: 403,
       code: 'ROOT_ADMIN_REQUIRED',
     });
+  });
+
+  it('extractSupabaseAccessTokenFromCookies decodes single JSON, base64- chunked cookies, and rejects malformed values', () => {
+    const url = 'https://myref123.supabase.co';
+    const payload = JSON.stringify({ access_token: 'jwt.header.sig', refresh_token: 'rt' });
+
+    expect(
+      extractSupabaseAccessTokenFromCookies(
+        [{ name: 'sb-myref123-auth-token', value: payload }],
+        url,
+      ),
+    ).toBe('jwt.header.sig');
+
+    const encoded = `base64-${Buffer.from(payload, 'utf8').toString('base64url')}`;
+    const mid = Math.floor(encoded.length / 2);
+    expect(
+      extractSupabaseAccessTokenFromCookies(
+        [
+          { name: 'sb-myref123-auth-token.0', value: encoded.slice(0, mid) },
+          { name: 'sb-myref123-auth-token.1', value: encoded.slice(mid) },
+        ],
+        url,
+      ),
+    ).toBe('jwt.header.sig');
+
+    expect(
+      extractSupabaseAccessTokenFromCookies(
+        [{ name: 'sb-otherref-auth-token', value: payload }],
+        url,
+      ),
+    ).toBeNull();
+
+    expect(
+      extractSupabaseAccessTokenFromCookies(
+        [{ name: 'sb-myref123-auth-token', value: 'not-json' }],
+        url,
+      ),
+    ).toBeNull();
   });
 });
 

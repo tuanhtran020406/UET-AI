@@ -42,6 +42,14 @@ export const metadata: Metadata = {
     title: 'UET AI — Câu lạc bộ Trí tuệ Nhân tạo | ĐH Công nghệ - ĐHQGHN',
     description:
       'Nơi kết nối tư duy học thuật và năng lực thực chiến — Cộng đồng nghiên cứu, phát triển sản phẩm AI và chia sẻ tri thức tại UET.',
+    images: [
+      {
+        url: '/images/uet-ai-logo.png',
+        width: 600,
+        height: 600,
+        alt: 'Logo Câu lạc bộ Trí tuệ Nhân tạo UET AI',
+      },
+    ],
   },
 };
 

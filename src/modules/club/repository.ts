@@ -1,4 +1,8 @@
-import { cachedPublicRead, invalidatePublicCache } from '@/lib/cache/public-cache';
+import {
+  cachedPublicRead,
+  invalidateInternalCache,
+  invalidatePublicCache,
+} from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { resolveMediaUrl, type StorageAdminLike } from '@/modules/media/storage';
 import {
@@ -906,6 +910,7 @@ export async function upsertOrgMember(
       throw new ClubNotFoundError('Không tìm thấy nhân sự tổ chức');
     }
     invalidatePublicCache('org-members');
+    invalidateInternalCache('internal-directory');
     return updated;
   }
 
@@ -921,6 +926,7 @@ export async function upsertOrgMember(
     isActive: parsed.isActive,
   });
   invalidatePublicCache('org-members');
+  invalidateInternalCache('internal-directory');
   return created;
 }
 
@@ -932,6 +938,7 @@ export async function deleteOrgMember(
   const deleted = await repo.deleteOrgMember(id);
   if (deleted) {
     invalidatePublicCache('org-members');
+    invalidateInternalCache('internal-directory');
   }
   return deleted;
 }

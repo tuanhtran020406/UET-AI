@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Building2, HelpCircle, Plus, Save, Settings, Trash2, Users } from 'lucide-react';
 import { ImageUploader } from '@/components/cms/ImageUploader';
 import { cmsInputClass, cmsTextareaClass } from '@/components/cms/cms-utils';
+import { DEPARTMENT_NAME_SUGGESTIONS } from '@/modules/club/org-structure';
 import type {
   ClubFaqRecord,
   ClubOrgGroupType,
@@ -22,9 +23,9 @@ type ClubConfigManagerProps = {
 type ConfigTab = 'settings' | 'org' | 'faqs' | 'partners';
 
 const ORG_GROUP_LABELS: Record<ClubOrgGroupType, string> = {
-  bcn: 'Ban Chủ nhiệm',
-  department: 'Ban chuyên môn',
-  advisor: 'Cố vấn chuyên môn',
+  bcn: 'Ban Chủ Nhiệm (BCN)',
+  department: 'Ban Truyền Thông / Ban Thành Viên',
+  advisor: 'Ban Cố vấn',
 };
 
 /**
@@ -646,7 +647,21 @@ export function ClubConfigManager({
                     deleteCollectionItem(
                       '/api/cms/org-members',
                       member.id,
-                      () => setOrgMembers((prev) => prev.filter((item) => item.id !== member.id)),
+                      () => {
+                        setOrgMembers((prev) => prev.filter((item) => item.id !== member.id));
+                        if (orgForm.id === member.id) {
+                          setOrgForm({
+                            fullName: '',
+                            roleTitle: '',
+                            groupType: 'bcn',
+                            departmentName: '',
+                            avatarUrl: null,
+                            bio: '',
+                            sortOrder: Math.max(0, orgMembers.length - 1),
+                            isActive: true,
+                          });
+                        }
+                      },
                       member.fullName,
                     )
                   }
@@ -715,17 +730,25 @@ export function ClubConfigManager({
                 }
                 className={cmsInputClass}
               >
-                <option value="bcn">Ban Chủ nhiệm</option>
-                <option value="department">Ban chuyên môn</option>
-                <option value="advisor">Cố vấn chuyên môn</option>
+                <option value="bcn">Ban Chủ Nhiệm (BCN)</option>
+                <option value="department">Ban Truyền Thông / Ban Thành Viên</option>
+                <option value="advisor">Ban Cố vấn</option>
               </select>
-              <input
-                type="text"
-                value={orgForm.departmentName ?? ''}
-                onChange={(e) => setOrgForm((p) => ({ ...p, departmentName: e.target.value }))}
-                placeholder="Tên ban (nếu có)"
-                className={cmsInputClass}
-              />
+              <div>
+                <input
+                  type="text"
+                  list="org-department-suggestions"
+                  value={orgForm.departmentName ?? ''}
+                  onChange={(e) => setOrgForm((p) => ({ ...p, departmentName: e.target.value }))}
+                  placeholder="Ban / Tiểu ban (vd: Ban Truyền Thông · Tiểu ban Thiết kế)"
+                  className={cmsInputClass}
+                />
+                <datalist id="org-department-suggestions">
+                  {DEPARTMENT_NAME_SUGGESTIONS.map((label) => (
+                    <option key={label} value={label} />
+                  ))}
+                </datalist>
+              </div>
               <input
                 type="number"
                 min={0}

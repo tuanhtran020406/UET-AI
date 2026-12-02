@@ -1,4 +1,6 @@
 import { cookies } from 'next/headers';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { cachedServerRead, invalidateInternalCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import {
@@ -7,6 +9,99 @@ import {
   type MemberRole,
   type MemberStatus,
 } from '@/modules/auth/types';
+
+const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+function getSupabaseJwks(supabaseUrl: string): ReturnType<typeof createRemoteJWKSet> {
+  const normalizedBase = supabaseUrl.trim().replace(/\/+$/, '');
+  const existing = jwksCache.get(normalizedBase);
+  if (existing) {
+    return existing;
+  }
+  const jwks = createRemoteJWKSet(new URL(`${normalizedBase}/auth/v1/.well-known/jwks.json`));
+  jwksCache.set(normalizedBase, jwks);
+  return jwks;
+}
+
+/**
+ * Extracts the Supabase `access_token` JWT from `@supabase/ssr` cookies
+ * (supporting both single and chunked `.0`/`.1` cookies and `base64-` encoding).
+ */
+export function extractSupabaseAccessTokenFromCookies(
+  allCookies: ReadonlyArray<{ name: string; value: string }>,
+  supabaseUrl: string,
+): string | null {
+  let projectRef: string;
+  try {
+    projectRef = new URL(supabaseUrl).hostname.split('.')[0] ?? '';
+  } catch {
+    return null;
+  }
+  if (!projectRef) {
+    return null;
+  }
+
+  const baseKey = `sb-${projectRef}-auth-token`;
+  const cookieMap = new Map(allCookies.map((c) => [c.name, c.value]));
+
+  let combined = cookieMap.get(baseKey) ?? '';
+  if (!combined) {
+    const chunks: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const part = cookieMap.get(`${baseKey}.${i}`);
+      if (part === undefined) break;
+      chunks.push(part);
+    }
+    combined = chunks.join('');
+  }
+
+  if (!combined) {
+    return null;
+  }
+
+  let jsonText = combined;
+  if (combined.startsWith('base64-')) {
+    try {
+      jsonText = Buffer.from(combined.slice('base64-'.length), 'base64url').toString('utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(jsonText) as { access_token?: unknown };
+    return typeof parsed.access_token === 'string' && parsed.access_token.length > 0
+      ? parsed.access_token
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifySupabaseAccessTokenLocally(
+  accessToken: string,
+  supabaseUrl: string,
+): Promise<{ id: string; email?: string } | null> {
+  try {
+    const normalizedBase = supabaseUrl.trim().replace(/\/+$/, '');
+    const jwks = getSupabaseJwks(normalizedBase);
+    const { payload } = await jwtVerify(accessToken, jwks, {
+      issuer: `${normalizedBase}/auth/v1`,
+      audience: 'authenticated',
+    });
+
+    if (typeof payload.sub !== 'string' || !payload.sub) {
+      return null;
+    }
+
+    return {
+      id: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type MemberWhitelistRecord = {
   id: string;
@@ -122,6 +217,7 @@ export function createSupabaseMemberLookupRepo(): MemberLookupRepo {
       if (error) {
         throw new Error(`Failed to link auth_user_id for member: ${error.message}`);
       }
+      invalidateInternalCache('member-auth', 'internal-directory');
     },
   };
 }
@@ -172,16 +268,20 @@ export async function resolveWhitelistedMember(
 }
 
 /**
- * Resolves the active Supabase OAuth user and re-reads the live `members` row from DB
- * so role downgrades or account locks take effect immediately.
+ * Resolves the active Supabase OAuth user and returns the member's live whitelist
+ * record. Verifies the signed Supabase JWT locally via cached JWKS (<1ms) when
+ * possible and falls back to `supabase.auth.getUser()` on expiry or refresh.
+ * Member row lookups are cached server-side under `member-auth` and invalidated
+ * immediately on admin edits, whitelist syncs, or auth linking.
  */
 export async function getCoreMemberSession(): Promise<CoreMemberSession | null> {
+  let allCookies: Array<{ name: string; value: string }> | null = null;
+
   // Fast path: anonymous visitors with no Supabase auth cookie skip network verification.
   try {
     const cookieStore = await cookies();
-    const hasSupabaseCookie = cookieStore
-      .getAll()
-      .some((cookie) => cookie.name.startsWith('sb-'));
+    allCookies = cookieStore.getAll();
+    const hasSupabaseCookie = allCookies.some((cookie) => cookie.name.startsWith('sb-'));
     if (!hasSupabaseCookie) {
       return null;
     }
@@ -189,26 +289,51 @@ export async function getCoreMemberSession(): Promise<CoreMemberSession | null> 
     // Outside Next.js request context (e.g., unit tests mocking createSupabaseServerClient)
   }
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  let verifiedUser: { id: string; email?: string } | null = null;
 
-  if (error || !user) {
-    return null;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!process.env.VITEST && allCookies && supabaseUrl) {
+    const accessToken = extractSupabaseAccessTokenFromCookies(allCookies, supabaseUrl);
+    if (accessToken) {
+      verifiedUser = await verifySupabaseAccessTokenLocally(accessToken, supabaseUrl);
+    }
   }
 
-  const repo = createSupabaseMemberLookupRepo();
-  let record = await repo.findByAuthUserId?.(user.id);
+  if (!verifiedUser) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
 
-  if (!record && user.email) {
-    const byEmail = await repo.findByEmail(normalizeMemberEmail(user.email));
-    if (byEmail && byEmail.authUserId && byEmail.authUserId !== user.id) {
+    if (error || !user) {
       return null;
     }
-    record = byEmail;
+    verifiedUser = { id: user.id, email: user.email };
   }
+
+  const normalizedEmail = verifiedUser.email ? normalizeMemberEmail(verifiedUser.email) : '';
+  const userId = verifiedUser.id;
+
+  const record = await cachedServerRead(
+    ['member-auth', userId, normalizedEmail],
+    'member-auth',
+    async () => {
+      const repo = createSupabaseMemberLookupRepo();
+      let found = await repo.findByAuthUserId?.(userId);
+
+      if (!found && normalizedEmail) {
+        const byEmail = await repo.findByEmail(normalizedEmail);
+        if (byEmail && byEmail.authUserId && byEmail.authUserId !== userId) {
+          return null;
+        }
+        found = byEmail;
+      }
+
+      return found ?? null;
+    },
+    300,
+  );
 
   if (!record) {
     return null;

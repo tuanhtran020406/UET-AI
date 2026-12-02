@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerEnv } from '@/lib/env';
+import { invalidateInternalCache } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   AdminAuthError,
@@ -334,6 +335,7 @@ export async function updateAdminMember(
     throw new AdminMemberNotFoundError();
   }
 
+  invalidateInternalCache('member-auth', 'internal-directory');
   return mapMemberRow(data as DbMemberRow);
 }
 

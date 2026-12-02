@@ -2,24 +2,31 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
   ArrowRight,
+  Award,
   ChevronDown,
   HelpCircle,
   Mail,
+  Megaphone,
   Share2,
   Users,
 } from 'lucide-react';
+import { ClubMembersViewer } from '@/components/club/ClubMembersViewer';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { BentoCard } from '@/components/ui/BentoCard';
+import { CLUB_DEPARTMENTS, type ClubDepartmentInfo } from '@/modules/club/org-structure';
 import {
   getClubSettings,
-  listActiveOrgMembers,
   listActivePartners,
   listPublishedFaqs,
 } from '@/modules/club/repository';
-import type { ClubOrgGroupType, ClubOrgMemberRecord } from '@/modules/club/schemas';
 import { renderAcademicMarkdown } from '@/modules/content/markdown';
-import { safeGetCoreMemberSession, safeListEventsForViewer } from '@/modules/pages/data';
+import {
+  safeGetCoreAdminSession,
+  safeGetCoreMemberSession,
+  safeListEventsForViewer,
+  safeListInternalClubDirectory,
+} from '@/modules/pages/data';
 import { sanitizeExternalHttpUrl, toSiteFooterSettings } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
 
@@ -31,69 +38,128 @@ export const metadata: Metadata = {
     'Sứ mệnh, trụ cột hoạt động, cơ cấu tổ chức và giải đáp định hướng của Câu lạc bộ Trí tuệ Nhân tạo UET AI.',
 };
 
-const ORG_GROUP_CONFIG: ReadonlyArray<{
-  type: ClubOrgGroupType;
-  heading: string;
-  subtitle: string;
-}> = [
-  {
-    type: 'bcn',
-    heading: 'Ban Chủ nhiệm (BCN)',
-    subtitle: 'Điều phối định hướng chiến lược và hoạt động chung của CLB.',
-  },
-  {
-    type: 'department',
-    heading: 'Các ban chuyên môn & vận hành',
-    subtitle: 'Trực tiếp triển khai nghiên cứu, kỹ thuật, sự kiện và truyền thông.',
-  },
-  {
-    type: 'advisor',
-    heading: 'Ban Cố vấn',
-    subtitle: 'Giảng viên và chuyên gia đồng hành cố vấn học thuật, định hướng nghề nghiệp.',
-  },
-];
+function DepartmentStructureCard({ department }: { department: ClubDepartmentInfo }) {
+  const Icon =
+    department.id === 'bcn' ? Award : department.id === 'media' ? Megaphone : Users;
 
-function OrgMemberCard({ item }: { item: ClubOrgMemberRecord }) {
   return (
-    <BentoCard surface="white" hoverable={false} className="flex items-start gap-4 p-5">
-      {item.avatarUrl ? (
-        <img
-          src={item.avatarUrl}
-          alt={item.fullName}
-          loading="lazy"
-          className="h-14 w-14 shrink-0 rounded-full border border-[#E2E8F0] object-cover"
-        />
-      ) : (
-        <div
-          aria-hidden="true"
-          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--brand-soft)] text-base font-bold text-[var(--brand-primary-hover)]"
-        >
-          {item.fullName.trim().slice(0, 1).toUpperCase()}
-        </div>
-      )}
-
-      <div className="min-w-0 flex-1 space-y-1">
-        <h4 className="text-base font-semibold text-[#1E293B]">{item.fullName}</h4>
-        <p className="text-sm font-medium text-[var(--brand-primary)]">{item.roleTitle}</p>
-        {item.departmentName ? (
-          <p className="inline-block rounded-md bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#475569]">
-            {item.departmentName}
-          </p>
-        ) : null}
-        {item.bio ? (
-          <p className="pt-1 text-sm leading-relaxed text-[#475569]">{item.bio}</p>
-        ) : null}
+    <BentoCard surface="white" hoverable={false} className="flex h-full flex-col p-6">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand-primary)]">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <span className="rounded-md bg-[#F8FAFC] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#475569]">
+          {department.code}
+        </span>
       </div>
+
+      <div className="mt-4">
+        <h3 className="text-lg font-bold text-[#1E293B]">{department.name}</h3>
+        <p className="mt-0.5 text-xs font-semibold text-[var(--brand-primary)]">
+          {department.englishSubtitle}
+        </p>
+      </div>
+
+      <p className="mt-3 text-sm leading-relaxed text-[#475569]">{department.summary}</p>
+
+      <div className="mt-4 flex flex-wrap gap-1.5">
+        {department.subTeams ? (
+          department.subTeams.map((sub) => (
+            <span
+              key={sub.name}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                sub.highlightBadge
+                  ? 'border-sky-200 bg-[var(--brand-soft)] font-semibold text-[var(--brand-primary-hover)]'
+                  : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#1E293B]'
+              }`}
+            >
+              {sub.shortLabel}
+            </span>
+          ))
+        ) : (
+          <span className="rounded-lg border border-sky-200 bg-[var(--brand-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--brand-primary-hover)]">
+            Core Board
+          </span>
+        )}
+      </div>
+
+      <details className="group mt-5 border-t border-[#E2E8F0] pt-4">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3.5 text-xs font-semibold text-[#1E293B] transition-colors hover:bg-[var(--brand-soft)]/70 hover:text-[var(--brand-primary-hover)]">
+          <span>Xem chi tiết &amp; tiêu chí</span>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-[#475569] transition-transform duration-200 group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+
+        <div className="mt-4 space-y-3">
+          {department.responsibilities ? (
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold tracking-wider text-[#475569] uppercase">
+                Trách nhiệm then chốt
+              </p>
+              <ul className="space-y-1.5 text-sm leading-relaxed text-[#1E293B]">
+                {department.responsibilities.map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-primary)]"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {department.subTeams ? (
+            <div className="space-y-2">
+              {department.subTeams.map((sub) => (
+                <div
+                  key={sub.name}
+                  className={`rounded-xl border p-3 ${
+                    sub.highlightBadge
+                      ? 'border-sky-200 bg-[var(--brand-soft)]/40'
+                      : 'border-[#E2E8F0] bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <p className="text-xs font-bold text-[#1E293B]">{sub.name}</p>
+                    {sub.highlightBadge ? (
+                      <span className="rounded-md bg-[var(--brand-primary)] px-2 py-0.5 text-[10px] font-semibold text-white uppercase">
+                        {sub.highlightBadge}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#475569]">{sub.description}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+            <p className="text-[11px] font-semibold tracking-wider text-[var(--brand-primary-hover)] uppercase">
+              Tiêu chí phù hợp
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#475569]">{department.goodFitFor}</p>
+          </div>
+        </div>
+      </details>
     </BentoCard>
   );
 }
 
 export default async function GioiThieuPage() {
-  const member = await safeGetCoreMemberSession();
+  const [member, admin] = await Promise.all([
+    safeGetCoreMemberSession(),
+    safeGetCoreAdminSession(),
+  ]);
 
-  const [settings, orgMembers, faqs, events, projects, partners] = await Promise.all([
+  const canViewMembers = Boolean(admin || (member && member.status !== 'locked'));
+
+  const [settings, directoryMembers, faqs, events, projects, partners] = await Promise.all([
     getClubSettings(),
-    listActiveOrgMembers(),
+    safeListInternalClubDirectory(canViewMembers),
     listPublishedFaqs(),
     safeListEventsForViewer(member),
     listPublicProjects(),
@@ -114,11 +180,6 @@ export default async function GioiThieuPage() {
     { label: 'Giải thưởng & Thành tích', count: awardsCount, href: '/du-an?category=award' },
     { label: 'Đối tác đồng hành', count: partners.length, href: '/doi-tac' },
   ].filter((item) => item.count > 0);
-
-  const nonEmptyOrgGroups = ORG_GROUP_CONFIG.map((group) => ({
-    ...group,
-    members: orgMembers.filter((m) => m.groupType === group.type),
-  })).filter((group) => group.members.length > 0);
 
   const fanpageUrl = sanitizeExternalHttpUrl(settings.facebookUrl);
   const contactEmail = settings.contactEmail?.trim() || null;
@@ -206,38 +267,43 @@ export default async function GioiThieuPage() {
           </section>
         ) : null}
 
-        {/* Org Structure */}
-        {nonEmptyOrgGroups.length > 0 ? (
-          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-            <div className="mb-8 flex items-center gap-2.5">
-              <Users className="h-6 w-6 text-[var(--brand-primary)]" aria-hidden="true" />
-              <div>
-                <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
-                  Cơ cấu tổ chức
-                </h2>
-                <p className="text-sm text-[#475569]">
-                  Đội ngũ Ban Chủ nhiệm, các ban chuyên môn và Ban Cố vấn đồng hành cùng UET AI.
-                </p>
+        {/* Org Structure: 3 Core Departments + Logged-in-only Members Directory Modal */}
+        <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+          <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="space-y-2">
+              <div className="flex items-start gap-2.5">
+                <Users
+                  className="mt-1 h-6 w-6 shrink-0 text-[var(--brand-primary)]"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-xs font-semibold tracking-wider text-[var(--brand-primary)] uppercase">
+                    Cơ cấu bộ máy tổ chức
+                  </p>
+                  <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-[#1E293B]">
+                    3 Ban chuyên trách tại UET AI
+                  </h2>
+                </div>
               </div>
+              <p className="max-w-xl text-sm leading-relaxed text-[#475569]">
+                Bộ máy gồm Ban Chủ Nhiệm, Ban Truyền Thông (2 tiểu ban) và Ban Thành Viên (4 tiểu
+                ban, trong đó Tiểu ban Chuyên môn tuyển lọc từ cả 2 ban).
+              </p>
             </div>
 
-            <div className="space-y-10">
-              {nonEmptyOrgGroups.map((group) => (
-                <div key={group.type} className="space-y-4">
-                  <div>
-                    <h3 className="text-lg font-bold text-[#1E293B]">{group.heading}</h3>
-                    <p className="text-sm text-[#475569]">{group.subtitle}</p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {group.members.map((person) => (
-                      <OrgMemberCard key={person.id} item={person} />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
+            {canViewMembers ? (
+              <div className="shrink-0">
+                <ClubMembersViewer members={directoryMembers} />
+              </div>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {CLUB_DEPARTMENTS.map((department) => (
+              <DepartmentStructureCard key={department.id} department={department} />
+            ))}
+          </div>
+        </section>
 
         {/* FAQ Accordion */}
         {renderedFaqs.length > 0 ? (

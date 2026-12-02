@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
+import { cachedServerRead } from '@/lib/cache/public-cache';
 import { getServerEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
@@ -85,21 +86,29 @@ export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
     return null;
   }
 
-  const supabase = createSupabaseAdminClient();
-  const { data, error } = await supabase
-    .from('admin_accounts')
-    .select('id, username, is_root, is_active')
-    .eq('id', claims.adminId)
-    .maybeSingle<{
-      id: string;
-      username: string;
-      is_root: boolean;
-      is_active: boolean;
-    }>();
+  const data = await cachedServerRead(
+    ['admin-auth', claims.adminId],
+    'admin-auth',
+    async () => {
+      const supabase = createSupabaseAdminClient();
+      const { data: row, error } = await supabase
+        .from('admin_accounts')
+        .select('id, username, is_root, is_active')
+        .eq('id', claims.adminId)
+        .maybeSingle<{
+          id: string;
+          username: string;
+          is_root: boolean;
+          is_active: boolean;
+        }>();
 
-  if (error) {
-    throw new Error(`Failed to verify admin account session: ${error.message}`);
-  }
+      if (error) {
+        throw new Error(`Failed to verify admin account session: ${error.message}`);
+      }
+      return row ?? null;
+    },
+    300,
+  );
 
   if (!data || !data.is_active) {
     return null;

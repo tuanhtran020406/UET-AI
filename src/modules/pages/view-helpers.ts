@@ -207,6 +207,40 @@ export function buildEventCtaState(
 }
 
 /**
+ * Splits published projects for the Home showcase so games are displayed
+ * exclusively inside the Game Library card (capped at 3 visible items) instead
+ * of duplicating as standalone featured project cards.
+ */
+export function selectHomeShowcaseProjects(
+  allProjects: ProjectRecord[],
+  options: { maxFeaturedProjects?: number; maxGames?: number } = {},
+): {
+  featuredProjects: ProjectRecord[];
+  highlightedProjects: ProjectRecord[];
+  games: ProjectRecord[];
+  featuredGames: ProjectRecord[];
+  remainingGamesCount: number;
+} {
+  const maxFeaturedProjects = options.maxFeaturedProjects ?? 4;
+  const maxGames = options.maxGames ?? 3;
+
+  const featuredProjects = allProjects.filter(
+    (project) => project.isFeatured && project.category !== 'game',
+  );
+  const games = allProjects.filter((project) => project.category === 'game');
+  const highlightedProjects = featuredProjects.slice(0, maxFeaturedProjects);
+  const featuredGames = games.slice(0, maxGames);
+
+  return {
+    featuredProjects,
+    highlightedProjects,
+    games,
+    featuredGames,
+    remainingGamesCount: Math.max(0, games.length - featuredGames.length),
+  };
+}
+
+/**
  * Determines which Home Bento sections should be rendered (Conditional Rendering:
  * sections with 0 active items are omitted completely).
  */

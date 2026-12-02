@@ -1,4 +1,9 @@
-import { cachedPublicRead, invalidatePublicCache } from '@/lib/cache/public-cache';
+import {
+  cachedPublicRead,
+  cachedServerRead,
+  invalidateInternalCache,
+  invalidatePublicCache,
+} from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { InternalViewer } from '@/modules/auth/guards';
 import { ALUMNI_DISABLED_CTA_MESSAGE, type CoreMemberSession } from '@/modules/auth/types';
@@ -28,6 +33,7 @@ import {
   migrateMediaVisibility,
   parseStorageMediaRef,
   resolveMediaUrl,
+  resolveMediaUrls,
   type StorageAdminLike,
 } from '@/modules/media/storage';
 
@@ -215,6 +221,19 @@ function mapDbResourceRow(row: DbEventResourceRow): EventResource {
   };
 }
 
+type DbEventRowWithResources = DbEventRow & {
+  event_resources?: DbEventResourceRow[] | null;
+};
+
+const EVENT_WITH_RESOURCES_SELECT = `${EVENT_SELECT_COLUMNS}, event_resources (id, event_id, title, resource_type, url, visibility, sort_order)`;
+
+function mapEmbeddedResources(rows: DbEventResourceRow[] | null | undefined): EventResource[] {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return [];
+  }
+  return rows.map(mapDbResourceRow).sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
 function mapDbEventRow(row: DbEventRow, resources: EventResource[] = []): EventRecord {
   return {
     id: row.id,
@@ -377,9 +396,9 @@ export function createSupabaseEventRepo(): EventRepo {
     async findById(id: string): Promise<EventRecord | null> {
       const { data, error } = await supabase
         .from('events')
-        .select(EVENT_SELECT_COLUMNS)
+        .select(EVENT_WITH_RESOURCES_SELECT)
         .eq('id', id)
-        .maybeSingle<DbEventRow>();
+        .maybeSingle<DbEventRowWithResources>();
 
       if (error) {
         throw new Error(`Không thể tải chi tiết sự kiện: ${error.message}`);
@@ -388,16 +407,15 @@ export function createSupabaseEventRepo(): EventRepo {
         return null;
       }
 
-      const resources = await fetchResourcesForEvent(data.id);
-      return mapDbEventRow(data, resources);
+      return mapDbEventRow(data, mapEmbeddedResources(data.event_resources));
     },
 
     async findBySlug(slug: string): Promise<EventRecord | null> {
       const { data, error } = await supabase
         .from('events')
-        .select(EVENT_SELECT_COLUMNS)
+        .select(EVENT_WITH_RESOURCES_SELECT)
         .eq('slug', slug)
-        .maybeSingle<DbEventRow>();
+        .maybeSingle<DbEventRowWithResources>();
 
       if (error) {
         throw new Error(`Không thể tải sự kiện theo slug: ${error.message}`);
@@ -406,8 +424,7 @@ export function createSupabaseEventRepo(): EventRepo {
         return null;
       }
 
-      const resources = await fetchResourcesForEvent(data.id);
-      return mapDbEventRow(data, resources);
+      return mapDbEventRow(data, mapEmbeddedResources(data.event_resources));
     },
 
     async create(input: EventCreatePersistenceData): Promise<EventRecord> {
@@ -634,8 +651,9 @@ function filterEventSummaries(
 /**
  * Lists published (`open` / `ended`) events visible to the current viewer,
  * hiding `draft` events from everyone and hiding `internal` events from guests/locked users.
- * Strictly public guest reads use Next.js Data Cache (`public-events` tag); authenticated
- * internal reads always query live data and fresh signed URLs.
+ * Public guest reads use `public-events` cache; authenticated internal reads are
+ * strictly gated on `allowInternal === true` and cached server-side under `internal-events`
+ * (TTL 300s << 3600s signed URL TTL, invalidated immediately on any CMS event write).
  */
 export async function listEventsForViewer(
   viewer: CoreMemberSession | null,
@@ -644,110 +662,159 @@ export async function listEventsForViewer(
 ): Promise<EventSummaryDto[]> {
   const allowInternal = canViewerAccessInternal(viewer);
 
-  if (!repoOrDeps && !allowInternal) {
-    const publicSummaries = await cachedPublicRead(
-      ['public', 'events-list'],
-      'public-events',
-      async () => {
-        const { repo, storageClient } = resolveDeps();
-        const allEvents = await repo.listAll();
-        const publicEvents = allEvents.filter(
-          (event) => event.lifecycleStatus !== 'draft' && event.visibility === 'public',
-        );
-        return Promise.all(
-          publicEvents.map(async (event) => {
-            const resolvedCover = await resolveMediaUrl(
-              event.coverImageUrl,
-              { allowInternal: false },
-              storageClient,
-            );
-            return toSummaryDto(event, resolvedCover);
-          }),
-        );
-      },
+  const loadSummaries = async (): Promise<EventSummaryDto[]> => {
+    const { repo, storageClient } = resolveDeps(repoOrDeps);
+    const allEvents = await repo.listAll();
+
+    const visibleEvents = allEvents.filter((event) => {
+      if (event.lifecycleStatus === 'draft') {
+        return false;
+      }
+      if (event.visibility === 'internal' && !allowInternal) {
+        return false;
+      }
+      return true;
+    });
+
+    const resolvedCovers = await resolveMediaUrls(
+      visibleEvents.map((event) => event.coverImageUrl),
+      { allowInternal },
+      storageClient,
     );
 
-    return filterEventSummaries(publicSummaries, options);
+    return visibleEvents.map((event, index) =>
+      toSummaryDto(event, resolvedCovers[index] ?? null),
+    );
+  };
+
+  if (!repoOrDeps) {
+    const summaries = allowInternal
+      ? await cachedServerRead(['internal', 'events-list'], 'internal-events', loadSummaries, 300)
+      : await cachedPublicRead(['public', 'events-list'], 'public-events', loadSummaries, 300);
+
+    return filterEventSummaries(summaries, options);
   }
 
-  const { repo, storageClient } = resolveDeps(repoOrDeps);
-  const allEvents = await repo.listAll();
-
-  const visibleEvents = allEvents.filter((event) => {
-    if (event.lifecycleStatus === 'draft') {
-      return false;
-    }
-    if (event.visibility === 'internal' && !allowInternal) {
-      return false;
-    }
-    return true;
-  });
-
-  const summaries = await Promise.all(
-    visibleEvents.map(async (event) => {
-      const resolvedCover = await resolveMediaUrl(
-        event.coverImageUrl,
-        { allowInternal },
-        storageClient,
-      );
-      return toSummaryDto(event, resolvedCover);
-    }),
-  );
-
-  return filterEventSummaries(summaries, options);
+  return filterEventSummaries(await loadSummaries(), options);
 }
 
 /**
  * Fetches an event detail DTO by slug for a viewer, enforcing visibility, lifecycle,
- * resource stripping, recap gating (`ended` only), and media URL signing.
+ * resource stripping, recap gating (`ended` only), and single-batch media URL signing.
+ * Base event + signed media payload is cached server-side per `(slug, scope)` (300s,
+ * invalidated on CMS event writes) while viewer-specific registration state is computed
+ * live from `viewer.status`.
  */
 export async function getEventBySlugForViewer(
   slug: string,
   viewer: CoreMemberSession | null,
   deps?: EventRepo | EventServiceDeps,
 ): Promise<EventDetailDto | null> {
-  const { repo, storageClient } = resolveDeps(deps);
   const allowInternal = canViewerAccessInternal(viewer);
-  const event = await repo.findBySlug(slug);
 
-  if (!event || event.lifecycleStatus === 'draft') {
-    return null;
-  }
+  const loadBaseDetail = async (): Promise<Omit<
+    EventDetailDto,
+    'canRegister' | 'registrationDisabledReason'
+  > | null> => {
+    const { repo, storageClient } = resolveDeps(deps);
+    const event = await repo.findBySlug(slug);
 
-  if (event.visibility === 'internal' && !allowInternal) {
-    return null;
-  }
+    if (!event || event.lifecycleStatus === 'draft') {
+      return null;
+    }
 
-  const resolvedCover = await resolveMediaUrl(
-    event.coverImageUrl,
-    { allowInternal },
-    storageClient,
-  );
+    if (event.visibility === 'internal' && !allowInternal) {
+      return null;
+    }
 
-  const resolvedSpeakers: EventSpeaker[] = await Promise.all(
-    event.speakers.map(async (speaker) => ({
+    const includeRecap = event.lifecycleStatus === 'ended';
+    const speakerAvatars = event.speakers.map((speaker) => speaker.avatarUrl ?? null);
+    const recapRawUrls = includeRecap ? event.recapGallery : [];
+
+    // Batch-sign cover, speaker avatars, and recap gallery in a single Storage round-trip.
+    const allResolvedMedia = await resolveMediaUrls(
+      [event.coverImageUrl, ...speakerAvatars, ...recapRawUrls],
+      { allowInternal },
+      storageClient,
+    );
+
+    const resolvedCover = allResolvedMedia[0] ?? null;
+    const resolvedSpeakers: EventSpeaker[] = event.speakers.map((speaker, idx) => ({
       ...speaker,
-      avatarUrl: speaker.avatarUrl
-        ? await resolveMediaUrl(speaker.avatarUrl, { allowInternal }, storageClient)
-        : null,
-    })),
-  );
+      avatarUrl: speaker.avatarUrl ? (allResolvedMedia[1 + idx] ?? null) : null,
+    }));
+    const resolvedGallery = includeRecap
+      ? allResolvedMedia
+          .slice(1 + speakerAvatars.length)
+          .filter((url): url is string => Boolean(url))
+      : [];
 
-  const visibleResources = (event.resources ?? [])
-    .filter((resource) => allowInternal || resource.visibility === 'public')
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+    const visibleResources = (event.resources ?? [])
+      .filter((resource) => allowInternal || resource.visibility === 'public')
+      .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const summary = toSummaryDto(event, resolvedCover);
-  const hasValidRegUrl = summary.hasRegistrationUrl;
+    const summary = toSummaryDto(event, resolvedCover);
+
+    let googleCalendarUrl: string | null = null;
+    if (event.startAt) {
+      try {
+        googleCalendarUrl = buildGoogleCalendarUrl({
+          title: event.title,
+          startAt: event.startAt,
+          endAt: event.endAt,
+          location: event.location,
+          summary: event.summary,
+        });
+      } catch {
+        googleCalendarUrl = null;
+      }
+    }
+
+    const base: Omit<EventDetailDto, 'canRegister' | 'registrationDisabledReason'> = {
+      ...summary,
+      contentMd: event.contentMd,
+      speakers: resolvedSpeakers,
+      timeline: event.timeline,
+      resources: visibleResources,
+      googleCalendarUrl,
+    };
+
+    if (includeRecap) {
+      base.recapMd = event.recapMd;
+      base.recapGallery = resolvedGallery;
+    }
+
+    return base;
+  };
+
+  const baseDetail = !deps
+    ? allowInternal
+      ? await cachedServerRead(
+          ['internal', 'event-detail', slug],
+          'internal-events',
+          loadBaseDetail,
+          300,
+        )
+      : await cachedPublicRead(
+          ['public', 'event-detail', slug],
+          'public-events',
+          loadBaseDetail,
+          300,
+        )
+    : await loadBaseDetail();
+
+  if (!baseDetail) {
+    return null;
+  }
 
   let canRegister = false;
   let registrationDisabledReason: string | null = null;
 
-  if (event.lifecycleStatus === 'ended') {
+  if (baseDetail.lifecycleStatus === 'ended') {
     registrationDisabledReason = 'Sự kiện đã kết thúc';
-  } else if (!hasValidRegUrl) {
+  } else if (!baseDetail.hasRegistrationUrl) {
     registrationDisabledReason = 'Sự kiện chưa mở đăng ký';
-  } else if (event.visibility === 'internal') {
+  } else if (baseDetail.visibility === 'internal') {
     if (viewer?.status === 'active') {
       canRegister = true;
     } else if (viewer?.status === 'alumni') {
@@ -757,46 +824,11 @@ export async function getEventBySlugForViewer(
     canRegister = true;
   }
 
-  let googleCalendarUrl: string | null = null;
-  if (event.startAt) {
-    try {
-      googleCalendarUrl = buildGoogleCalendarUrl({
-        title: event.title,
-        startAt: event.startAt,
-        endAt: event.endAt,
-        location: event.location,
-        summary: event.summary,
-      });
-    } catch {
-      googleCalendarUrl = null;
-    }
-  }
-
-  const detail: EventDetailDto = {
-    ...summary,
-    contentMd: event.contentMd,
-    speakers: resolvedSpeakers,
-    timeline: event.timeline,
-    resources: visibleResources,
-    googleCalendarUrl,
+  return {
+    ...baseDetail,
     canRegister,
     registrationDisabledReason,
   };
-
-  if (event.lifecycleStatus === 'ended') {
-    const resolvedGallery = (
-      await Promise.all(
-        event.recapGallery.map((url) =>
-          resolveMediaUrl(url, { allowInternal }, storageClient),
-        ),
-      )
-    ).filter((url): url is string => Boolean(url));
-
-    detail.recapMd = event.recapMd;
-    detail.recapGallery = resolvedGallery;
-  }
-
-  return detail;
 }
 
 /**
@@ -999,6 +1031,7 @@ export async function upsertEvent(
         throw new EventNotFoundError();
       }
       invalidatePublicCache('public-events');
+  invalidateInternalCache('internal-events');
       return updated;
     } catch (error) {
       if (migrationRollback) {
@@ -1089,6 +1122,7 @@ export async function upsertEvent(
   try {
     const created = await repo.create(createPayload);
     invalidatePublicCache('public-events');
+  invalidateInternalCache('internal-events');
     return created;
   } catch (error) {
     if (createMigrationRollback) {
@@ -1124,6 +1158,7 @@ export async function deleteEvent(
   const deleted = await repo.deleteById(id);
   if (deleted) {
     invalidatePublicCache('public-events');
+  invalidateInternalCache('internal-events');
   }
   return deleted;
 }

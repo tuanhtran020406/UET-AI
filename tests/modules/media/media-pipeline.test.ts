@@ -28,6 +28,7 @@ import {
   PUBLIC_MEDIA_PREFIX,
   migrateMediaVisibility,
   resolveMediaUrl,
+  resolveMediaUrls,
   uploadMediaAsset,
   type StorageAdminLike,
   type StorageBucket,
@@ -265,6 +266,52 @@ describe('dual-bucket storage & visibility migration', () => {
     expect(
       await resolveMediaUrl('javascript:alert(1)', { allowInternal: true }, storage.client),
     ).toBeNull();
+  });
+
+  it('resolveMediaUrls batch-signs internal-media refs in one createSignedUrls call and strips them when allowInternal is false', async () => {
+    const batchSpy = vi.fn(async (paths: string[], expiresIn: number) => ({
+      data: paths.map((path) => ({
+        path,
+        signedUrl: `https://example.supabase.co/storage/v1/object/sign/internal-media/${path}?token=batch-${expiresIn}`,
+        error: null,
+      })),
+      error: null,
+    }));
+
+    const base = createInMemoryStorageMock();
+    const batchClient = {
+      from(bucket: 'public-media' | 'internal-media') {
+        const b = base.client.from(bucket);
+        return {
+          ...b,
+          createSignedUrls: batchSpy,
+        };
+      },
+    };
+
+    const guestUrls = await resolveMediaUrls(
+      ['internal-media:events/a.webp', 'public-media:events/b.webp'],
+      { allowInternal: false },
+      batchClient,
+    );
+    expect(guestUrls).toEqual([
+      null,
+      'https://example.supabase.co/storage/v1/object/public/public-media/events/b.webp',
+    ]);
+    expect(batchSpy).not.toHaveBeenCalled();
+
+    const memberUrls = await resolveMediaUrls(
+      ['internal-media:events/a.webp', 'internal-media:recaps/c.webp', 'internal-media:events/a.webp'],
+      { allowInternal: true },
+      batchClient,
+    );
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    expect(batchSpy).toHaveBeenCalledWith(['events/a.webp', 'recaps/c.webp'], 3600);
+    expect(memberUrls).toEqual([
+      'https://example.supabase.co/storage/v1/object/sign/internal-media/events/a.webp?token=batch-3600',
+      'https://example.supabase.co/storage/v1/object/sign/internal-media/recaps/c.webp?token=batch-3600',
+      'https://example.supabase.co/storage/v1/object/sign/internal-media/events/a.webp?token=batch-3600',
+    ]);
   });
 
   it('migrateMediaVisibility moves assets between public-media and internal-media and removes stale copies', async () => {
