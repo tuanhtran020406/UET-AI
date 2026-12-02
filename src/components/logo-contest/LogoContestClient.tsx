@@ -131,7 +131,7 @@ export function LogoContestClient({ initialWorkspace }: LogoContestClientProps) 
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
       {/* Header Bento Card */}
       <section className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5 shadow-sm sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-3xl space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span
@@ -175,7 +175,7 @@ export function LogoContestClient({ initialWorkspace }: LogoContestClientProps) 
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {contest.coreEventSlug && (
               <Link
                 href={`/su-kien/${contest.coreEventSlug}`}
@@ -210,7 +210,7 @@ export function LogoContestClient({ initialWorkspace }: LogoContestClientProps) 
               return (
                 <li
                   key={stage.key}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                  className={`flex items-center justify-center rounded-xl border px-2 py-2.5 text-center text-xs font-semibold transition-colors sm:whitespace-nowrap ${
                     isCurrent
                       ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1]'
                       : isCompleted

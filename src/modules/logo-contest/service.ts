@@ -65,12 +65,24 @@ import {
   resolveMediaUrls,
   type StorageAdminLike,
 } from '@/modules/media/storage';
+import {
+  buildContestPhaseNotification,
+  buildFinalistSelectedNotification,
+  buildOverdueDisqualifiedNotification,
+  buildReservePromotedNotification,
+  buildSubmissionScreenedNotification,
+  buildSubmissionVoteNotification,
+  buildSupplementRevisionNotification,
+} from '@/modules/notifications/copy';
+import { safeEmitNotification } from '@/modules/notifications/service';
+import type { EmitNotificationInput } from '@/modules/notifications/types';
 
 export type LogoContestServiceDeps = {
   repo?: LogoContestRepo;
   storage?: StorageAdminLike;
   now?: () => Date;
   randomInt?: (max: number) => number;
+  emitNotification?: (input: EmitNotificationInput) => Promise<void>;
 };
 
 const uuidSchema = z.string().uuid('Mã bài dự thi không hợp lệ');
@@ -218,6 +230,17 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
   const getNow = (): Date => (deps?.now ? deps.now() : new Date());
   const getRandomInt = (max: number): number =>
     deps?.randomInt ? deps.randomInt(max) : cryptoRandomInt(max);
+  const emitNotification =
+    deps?.emitNotification ?? ((input: EmitNotificationInput) => safeEmitNotification(input));
+
+  async function notifyBestEffort(input: EmitNotificationInput | null): Promise<void> {
+    if (!input) return;
+    try {
+      await emitNotification(input);
+    } catch {
+      // Never block primary contest operations on notification side-effects
+    }
+  }
 
   async function requireContest(slug: string): Promise<ContestRow> {
     const contest = await getRepo().findContestBySlug(slug);
@@ -361,6 +384,14 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         ...(resolutionReason ? { resolutionReason } : {}),
       },
     });
+
+    await notifyBestEffort(
+      buildContestPhaseNotification({
+        contestId: contest.id,
+        contestTitle: contest.title,
+        phase: 'published',
+      }),
+    );
 
     return updatedContest;
   }
@@ -930,6 +961,16 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
       },
     });
 
+    await notifyBestEffort(
+      buildSubmissionScreenedNotification({
+        submissionId: updated.id,
+        recipientMemberId: updated.author_member_id,
+        submissionTitle: updated.title,
+        decision: parsed.decision,
+        rejectionReason,
+      }),
+    );
+
     const imageUrl = await signSingleImage(updated.image_ref);
     return toAnonymousSubmissionDTO(updated, {
       imageUrl,
@@ -1086,6 +1127,21 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
+      const allRoundVotes = await repo.listVotes(contest.id, 'r1');
+      const currentVoteCount = allRoundVotes.filter(
+        (v) => v.submission_id === submission.id,
+      ).length;
+      await notifyBestEffort(
+        buildSubmissionVoteNotification({
+          contestId: contest.id,
+          round: 'r1',
+          submissionId: submission.id,
+          recipientMemberId: submission.author_member_id,
+          submissionTitle: submission.title,
+          currentVoteCount,
+        }),
+      );
+
       return {
         voted: true,
         votesUsed: afterVotes.length,
@@ -1118,13 +1174,32 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
-      return castSingleRoundVote({
+      const voteResult = await castSingleRoundVote({
         contestId: contest.id,
         round: 'r2',
         voterMemberId: member.userId,
         submissionId: submission.id,
         voteLimit: R2_MEMBER_VOTE_LIMIT,
       });
+
+      if (voteResult.voted) {
+        const allRoundVotes = await repo.listVotes(contest.id, 'r2');
+        const currentVoteCount = allRoundVotes.filter(
+          (v) => v.submission_id === submission.id,
+        ).length;
+        await notifyBestEffort(
+          buildSubmissionVoteNotification({
+            contestId: contest.id,
+            round: 'r2',
+            submissionId: submission.id,
+            recipientMemberId: submission.author_member_id,
+            submissionTitle: submission.title,
+            currentVoteCount,
+          }),
+        );
+      }
+
+      return voteResult;
     }
 
     if (contest.phase === 'final_tiebreak') {
@@ -1155,13 +1230,32 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
-      return castSingleRoundVote({
+      const voteResult = await castSingleRoundVote({
         contestId: contest.id,
         round: 'final_tiebreak',
         voterMemberId: member.userId,
         submissionId: submission.id,
         voteLimit: TIEBREAK_VOTE_LIMIT,
       });
+
+      if (voteResult.voted) {
+        const allRoundVotes = await repo.listVotes(contest.id, 'final_tiebreak');
+        const currentVoteCount = allRoundVotes.filter(
+          (v) => v.submission_id === submission.id,
+        ).length;
+        await notifyBestEffort(
+          buildSubmissionVoteNotification({
+            contestId: contest.id,
+            round: 'final_tiebreak',
+            submissionId: submission.id,
+            recipientMemberId: submission.author_member_id,
+            submissionTitle: submission.title,
+            currentVoteCount,
+          }),
+        );
+      }
+
+      return voteResult;
     }
 
     throw new LogoContestError(
@@ -1285,6 +1379,16 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         reason: parsed.reason,
       },
     });
+
+    await notifyBestEffort(
+      buildSupplementRevisionNotification({
+        submissionId: updated.id,
+        recipientMemberId: updated.author_member_id,
+        submissionTitle: updated.title,
+        anonymousCode: updated.anonymous_code,
+        reason: parsed.reason,
+      }),
+    );
 
     const imageUrl = await signSingleImage(updated.image_ref);
     return toAnonymousSubmissionDTO(updated, {
@@ -1459,6 +1563,25 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         promotedCode: promotedSubmission?.anonymous_code ?? null,
       },
     });
+
+    await notifyBestEffort(
+      buildOverdueDisqualifiedNotification({
+        submissionId: target.id,
+        recipientMemberId: target.author_member_id,
+        submissionTitle: target.title,
+        anonymousCode: target.anonymous_code,
+      }),
+    );
+    if (promotedSubmission) {
+      await notifyBestEffort(
+        buildReservePromotedNotification({
+          submissionId: promotedSubmission.id,
+          recipientMemberId: promotedSubmission.author_member_id,
+          submissionTitle: promotedSubmission.title,
+          anonymousCode: promotedSubmission.anonymous_code,
+        }),
+      );
+    }
 
     return {
       disqualifiedId: target.id,
@@ -1698,6 +1821,25 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         },
       });
 
+      await notifyBestEffort(
+        buildContestPhaseNotification({
+          contestId: contest.id,
+          contestTitle: contest.title,
+          phase: 'r2_supplement',
+        }),
+      );
+      for (const row of selectedRows) {
+        await notifyBestEffort(
+          buildFinalistSelectedNotification({
+            contestId: contest.id,
+            submissionId: row.id,
+            recipientMemberId: row.author_member_id,
+            submissionTitle: row.title,
+            anonymousCode: row.anonymous_code,
+          }),
+        );
+      }
+
       return { phase: 'r2_supplement' };
     }
 
@@ -1798,6 +1940,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         target_submission_id: null,
         details_json: { fromPhase: 'draft', toPhase: 'r1_submission' },
       });
+      await notifyBestEffort(
+        buildContestPhaseNotification({
+          contestId: contest.id,
+          contestTitle: contest.title,
+          phase: 'r1_submission',
+        }),
+      );
       return { phase: 'r1_submission' };
     }
 
@@ -1853,6 +2002,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
           skippedPendingCount: pending.length,
         },
       });
+      await notifyBestEffort(
+        buildContestPhaseNotification({
+          contestId: contest.id,
+          contestTitle: contest.title,
+          phase: 'r1_voting',
+        }),
+      );
       return { phase: 'r1_voting' };
     }
 
@@ -1948,6 +2104,29 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         },
       });
 
+      if (nextPhase === 'r2_supplement') {
+        await notifyBestEffort(
+          buildContestPhaseNotification({
+            contestId: contest.id,
+            contestTitle: contest.title,
+            phase: 'r2_supplement',
+          }),
+        );
+      }
+      for (const row of approved) {
+        if (confirmedSet.has(row.id)) {
+          await notifyBestEffort(
+            buildFinalistSelectedNotification({
+              contestId: contest.id,
+              submissionId: row.id,
+              recipientMemberId: row.author_member_id,
+              submissionTitle: row.title,
+              anonymousCode: row.anonymous_code,
+            }),
+          );
+        }
+      }
+
       return { phase: nextPhase };
     }
 
@@ -2004,6 +2183,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
           finalistCount: finalists.length,
         },
       });
+      await notifyBestEffort(
+        buildContestPhaseNotification({
+          contestId: contest.id,
+          contestTitle: contest.title,
+          phase: 'r2_voting',
+        }),
+      );
       return { phase: 'r2_voting' };
     }
 
@@ -2106,6 +2292,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
             candidateCodes: formatAnonymousCodes(tiebreakCandidates),
           },
         });
+        await notifyBestEffort(
+          buildContestPhaseNotification({
+            contestId: contest.id,
+            contestTitle: contest.title,
+            phase: 'final_tiebreak',
+          }),
+        );
         return { phase: 'final_tiebreak' };
       }
 

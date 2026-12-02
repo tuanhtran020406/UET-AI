@@ -511,4 +511,75 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     expect(html).not.toMatch(/<img[^>]*\.svg/i);
     expect(html).not.toMatch(/<iframe/i);
   });
+
+  it('renders Round 1 Top 5/8 selection rules in r1_voting and Round 2 70/30 scoring guide (max 10.00) + Tie-break to regular members in r2_voting', async () => {
+    const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
+
+    const r1VotingWorkspace: LogoContestWorkspaceDTO = {
+      contest: {
+        id: 'contest-1',
+        slug: 'logo-contest',
+        title: 'Cuộc thi Thiết kế Logo CLB UET AI',
+        description: 'Vòng 1.',
+        coreEventSlug: null,
+        prizeSummary: 'Giải thưởng',
+        phase: 'r1_voting',
+        phaseDeadlineAt: null,
+        r2LockedAt: null,
+        tiebreakEndsAt: null,
+        tiebreakResolutionReason: null,
+        finalistQuota: null,
+        winnerSubmissionId: null,
+        publishedAt: null,
+        finalSnapshot: null,
+      },
+      viewer: {
+        role: 'member',
+        canParticipate: true,
+        canOperate: false,
+        canVoteR1: true,
+        r1VoteLimit: 3,
+        r1VotesUsed: 0,
+        canVoteR2: false,
+        canScoreBcn: false,
+        canVoteTiebreak: false,
+      },
+      mySubmissions: [],
+      gallerySubmissions: [],
+      ops: null,
+    };
+
+    mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: activeMember });
+    mocks.getWorkspace.mockResolvedValue(r1VotingWorkspace);
+
+    const r1Html = renderToStaticMarkup(await LogoContestPage());
+    expect(r1Html).toContain('Top 5 phương án');
+    expect(r1Html).toContain('Top 8 phương án');
+
+    const r2MemberWorkspace: LogoContestWorkspaceDTO = {
+      ...r1VotingWorkspace,
+      contest: {
+        ...r1VotingWorkspace.contest,
+        phase: 'r2_voting',
+        finalistQuota: 5,
+      },
+      viewer: {
+        role: 'member',
+        canParticipate: true,
+        canOperate: false,
+        canVoteR1: false,
+        r1VoteLimit: 3,
+        r1VotesUsed: 0,
+        canVoteR2: true,
+        canScoreBcn: false,
+        canVoteTiebreak: false,
+      },
+    };
+
+    mocks.getWorkspace.mockResolvedValue(r2MemberWorkspace);
+    const r2Html = renderToStaticMarkup(await LogoContestPage());
+    expect(r2Html).toContain('Thang tối đa 10.00 điểm');
+    expect(r2Html).toContain('0.7 × Điểm Vote + 0.3 × Điểm BCN');
+    expect(r2Html).toContain('Tie-break 24 giờ');
+  });
 });

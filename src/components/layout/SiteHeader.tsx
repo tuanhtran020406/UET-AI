@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import { ClubLogo } from '@/components/brand/ClubLogo';
+import { NotificationBell } from '@/components/layout/NotificationBell';
 import type { CoreMemberSession } from '@/modules/auth/types';
 
 type SiteHeaderProps = {
@@ -81,6 +82,7 @@ export function SiteHeader({ member }: SiteHeaderProps) {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
+          <NotificationBell isMember={member !== null && member.status !== 'locked'} />
           {member === null ? (
             <Link
               href="/dang-nhap"
@@ -118,20 +120,23 @@ export function SiteHeader({ member }: SiteHeaderProps) {
           )}
         </div>
 
-        <button
-          type="button"
-          aria-expanded={mobileOpen}
-          aria-controls="mobile-site-drawer"
-          aria-label={mobileOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
-          onClick={() => setMobileOpen((prev) => !prev)}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[#1E293B] transition-colors hover:bg-[#F8FAFC] md:hidden"
-        >
-          {mobileOpen ? (
-            <X className="h-5 w-5" aria-hidden="true" />
-          ) : (
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 md:hidden">
+          <NotificationBell isMember={member !== null && member.status !== 'locked'} />
+          <button
+            type="button"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-site-drawer"
+            aria-label={mobileOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
+            onClick={() => setMobileOpen((prev) => !prev)}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[#1E293B] transition-colors hover:bg-[#F8FAFC]"
+          >
+            {mobileOpen ? (
+              <X className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {mobileOpen ? (

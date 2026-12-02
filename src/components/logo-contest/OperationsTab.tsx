@@ -1058,6 +1058,12 @@ export function OperationsTab({
                 </tbody>
               </table>
             </div>
+            <p className="mt-3 text-xs text-[#475569]">
+              Công thức: <code>Vote 70% = (V_i / V_max) × 10</code>,{' '}
+              <code>BCN 30% = Trung bình N_i lượt chấm (0–10)</code>,{' '}
+              <code>Tổng điểm = 0.7 × Vote + 0.3 × BCN</code> (thang điểm tối đa{' '}
+              <strong>10.00</strong>).
+            </p>
           </section>
         )}
 

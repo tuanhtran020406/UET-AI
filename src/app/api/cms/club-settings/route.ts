@@ -7,6 +7,8 @@ import {
 import { requireEditorOrAdmin } from '@/modules/auth/guards';
 import { getClubSettings, updateClubSettings } from '@/modules/club/repository';
 import { clubSettingsUpdateSchema } from '@/modules/club/schemas';
+import { buildClubIntroUpdatedNotification } from '@/modules/notifications/copy';
+import { safeEmitNotification } from '@/modules/notifications/service';
 
 /**
  * Fetches singleton club settings for CMS editing.
@@ -45,6 +47,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
     }
 
     const settings = await updateClubSettings(parsed.data);
+    void safeEmitNotification(buildClubIntroUpdatedNotification());
     return NextResponse.json({ ok: true, settings }, { status: 200 });
   } catch (error) {
     return handleCmsRouteError(error, 'Lỗi hệ thống khi cập nhật cấu hình CLB');

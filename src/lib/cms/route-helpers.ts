@@ -83,6 +83,7 @@ type CmsCollectionConfig<TRecord, TCreate extends Record<string, unknown>, TList
   listAll: () => Promise<TRecord[]>;
   createSchema: z.ZodType<TCreate, z.ZodTypeDef, unknown>;
   createItem: (input: TCreate) => Promise<TRecord>;
+  onCreated?: (item: TRecord) => void | Promise<void>;
   messages: {
     listError: string;
     createInvalid: string;
@@ -130,6 +131,13 @@ export function createCmsCollectionHandlers<
       }
 
       const item = await config.createItem(parsed.data);
+      if (config.onCreated) {
+        try {
+          await config.onCreated(item);
+        } catch {
+          // Non-blocking best-effort hook
+        }
+      }
       return NextResponse.json({ ok: true, [config.itemKey]: item }, { status: 201 });
     } catch (error) {
       return handleCmsRouteError(error, config.messages.createError);

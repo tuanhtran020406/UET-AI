@@ -7,6 +7,8 @@ import {
   upsertEvent,
 } from '@/modules/events/repository';
 import { eventUpsertSchema } from '@/modules/events/schemas';
+import { buildEventCreatedNotification } from '@/modules/notifications/copy';
+import { safeEmitNotification } from '@/modules/notifications/service';
 
 function handleCmsError(error: unknown, fallbackMessage: string): NextResponse {
   if (error instanceof AuthError) {
@@ -70,6 +72,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const event = await upsertEvent(parsed.data, actor);
+    if (event.lifecycleStatus !== 'draft') {
+      void safeEmitNotification(
+        buildEventCreatedNotification({
+          id: event.id,
+          slug: event.slug,
+          title: event.title,
+          visibility: event.visibility,
+        }),
+      );
+    }
     return NextResponse.json({ ok: true, event }, { status: 201 });
   } catch (error) {
     return handleCmsError(error, 'Lỗi hệ thống khi tạo sự kiện');

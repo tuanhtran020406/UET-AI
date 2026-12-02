@@ -236,7 +236,7 @@ export function ScreeningTab({
 
   return (
     <div className="space-y-6">
-      <section className="sticky top-[72px] z-20 rounded-2xl border border-[#BAE6FD] bg-[#FFFFFF]/95 p-4 shadow-sm backdrop-blur-sm">
+      <section className="rounded-2xl border border-[#BAE6FD] bg-[#FFFFFF] p-4 shadow-sm">
         <button
           type="button"
           onClick={() => setRulesExpanded((prev) => !prev)}

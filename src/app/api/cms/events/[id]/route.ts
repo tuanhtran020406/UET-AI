@@ -9,6 +9,8 @@ import {
   upsertEvent,
 } from '@/modules/events/repository';
 import { eventPatchSchema } from '@/modules/events/schemas';
+import { buildEventCreatedNotification } from '@/modules/notifications/copy';
+import { safeEmitNotification } from '@/modules/notifications/service';
 
 function handleCmsEventIdError(error: unknown, fallbackMessage: string): NextResponse {
   if (error instanceof AuthError) {
@@ -90,7 +92,22 @@ export async function PATCH(
       );
     }
 
+    const previousEvent = await getEventForCms(id);
     const event = await upsertEvent({ ...parsed.data, id }, actor);
+    if (
+      previousEvent &&
+      previousEvent.lifecycleStatus === 'draft' &&
+      event.lifecycleStatus !== 'draft'
+    ) {
+      void safeEmitNotification(
+        buildEventCreatedNotification({
+          id: event.id,
+          slug: event.slug,
+          title: event.title,
+          visibility: event.visibility,
+        }),
+      );
+    }
     return NextResponse.json({ ok: true, event }, { status: 200 });
   } catch (error) {
     return handleCmsEventIdError(error, 'Lỗi hệ thống khi cập nhật sự kiện');
