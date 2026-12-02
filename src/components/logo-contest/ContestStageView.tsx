@@ -124,7 +124,7 @@ function BcnJudgeScorePanel({
               key={val}
               type="button"
               onClick={() => setScoreInput(val.toFixed(1))}
-              className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[44px] min-w-[44px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
                 isSelected
                   ? 'border-[#0284C7] bg-[#0284C7] text-white'
                   : 'border-[#E2E8F0] bg-[#FFFFFF] text-[#1E293B] hover:border-[#0284C7] hover:bg-[#E0F2FE]'

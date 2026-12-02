@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -98,6 +98,9 @@ function SubmissionEntryCard({
   const [svgFile, setSvgFile] = useState<File | null>(null);
   const [savingSupplement, setSavingSupplement] = useState(false);
 
+  const editFileInputRef = useRef<HTMLInputElement>(null);
+  const svgFileInputRef = useRef<HTMLInputElement>(null);
+
   const screeningMeta = SCREENING_STATUS_META[submission.screeningStatus];
   const supplementMeta = SUPPLEMENT_STATUS_META[submission.supplementStatus];
   const canEditInR1 =
@@ -139,6 +142,9 @@ function SubmissionEntryCard({
       setEditing(false);
       setEditFile(null);
       setEditDimCheck(null);
+      if (editFileInputRef.current) {
+        editFileInputRef.current.value = '';
+      }
       await onRefresh();
       onNotify('success', 'Đã cập nhật phương án dự thi và đưa vào hàng chờ duyệt');
     } catch (error) {
@@ -190,6 +196,9 @@ function SubmissionEntryCard({
         body: formData,
       });
       setSvgFile(null);
+      if (svgFileInputRef.current) {
+        svgFileInputRef.current.value = '';
+      }
       await onRefresh();
       onNotify('success', 'Đã nộp hồ sơ bổ sung Vòng 2 thành công');
     } catch (error) {
@@ -282,8 +291,16 @@ function SubmissionEntryCard({
                 <button
                   type="button"
                   onClick={() => {
-                    setEditing((prev) => !prev);
+                    const nextEditing = !editing;
+                    setEditing(nextEditing);
                     setEditTitle(submission.title);
+                    if (!nextEditing) {
+                      setEditFile(null);
+                      setEditDimCheck(null);
+                      if (editFileInputRef.current) {
+                        editFileInputRef.current.value = '';
+                      }
+                    }
                   }}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#1E293B] hover:border-[#0284C7] hover:bg-[#E0F2FE]"
                 >
@@ -312,14 +329,14 @@ function SubmissionEntryCard({
                     type="button"
                     disabled={deleting}
                     onClick={handleDelete}
-                    className="min-h-[36px] rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                    className="min-h-[44px] rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
                   >
                     {deleting ? 'Đang rút...' : 'Đồng ý rút'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(false)}
-                    className="min-h-[36px] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#475569]"
+                    className="min-h-[44px] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#475569]"
                   >
                     Hủy
                   </button>
@@ -353,10 +370,11 @@ function SubmissionEntryCard({
                   Thay ảnh mới (PNG/JPG 1:1 ≥ 1024px, bỏ trống nếu giữ ảnh cũ)
                 </label>
                 <input
+                  ref={editFileInputRef}
                   type="file"
                   accept="image/png,image/jpeg"
                   onChange={(e) => handleEditFileChange(e.target.files?.[0] ?? null)}
-                  className="block w-full text-sm text-[#475569] file:mr-3 file:min-h-[40px] file:rounded-lg file:border file:border-[#E2E8F0] file:bg-[#FFFFFF] file:px-3 file:text-xs file:font-semibold file:text-[#1E293B]"
+                  className="block w-full text-sm text-[#475569] file:mr-3 file:min-h-[44px] file:rounded-lg file:border file:border-[#E2E8F0] file:bg-[#FFFFFF] file:px-3 file:text-xs file:font-semibold file:text-[#1E293B]"
                 />
                 {editDimCheck && (
                   <p
@@ -413,11 +431,12 @@ function SubmissionEntryCard({
                   Tệp vector gốc (.svg, tối đa 2MB, không chứa script/external link)
                 </label>
                 <input
+                  ref={svgFileInputRef}
                   type="file"
                   required
                   accept=".svg,image/svg+xml"
                   onChange={(e) => setSvgFile(e.target.files?.[0] ?? null)}
-                  className="block w-full text-sm text-[#475569] file:mr-3 file:min-h-[40px] file:rounded-lg file:border file:border-[#E2E8F0] file:bg-[#FFFFFF] file:px-3 file:text-xs file:font-semibold file:text-[#1E293B]"
+                  className="block w-full text-sm text-[#475569] file:mr-3 file:min-h-[44px] file:rounded-lg file:border file:border-[#E2E8F0] file:bg-[#FFFFFF] file:px-3 file:text-xs file:font-semibold file:text-[#1E293B]"
                 />
                 {submission.hasSvg && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-emerald-700">
@@ -457,6 +476,7 @@ export function MySubmissionsTab({
   const [file, setFile] = useState<File | null>(null);
   const [dimCheck, setDimCheck] = useState<DimensionCheckResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createFileInputRef = useRef<HTMLInputElement>(null);
 
   const canCreateNew =
     phase === 'r1_submission' && mySubmissions.length < MAX_SUBMISSIONS_PER_MEMBER;
@@ -495,6 +515,9 @@ export function MySubmissionsTab({
       setTitle('');
       setFile(null);
       setDimCheck(null);
+      if (createFileInputRef.current) {
+        createFileInputRef.current.value = '';
+      }
       await onRefresh();
       onNotify('success', 'Đã nộp phương án dự thi thành công');
     } catch (error) {
@@ -545,6 +568,7 @@ export function MySubmissionsTab({
                   Tệp ảnh logo (PNG / JPG ≥ 1024×1024px, tỷ lệ 1:1)
                 </label>
                 <input
+                  ref={createFileInputRef}
                   type="file"
                   required
                   accept="image/png,image/jpeg"

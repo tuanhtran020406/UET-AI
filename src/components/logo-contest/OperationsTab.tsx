@@ -271,7 +271,7 @@ function PhaseAdvanceCard({
             duyệt: <strong className="text-[#1E293B]">{ops.pendingScreeningCount}</strong>
           </p>
           {ops.pendingScreeningCount > 0 && (
-            <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs font-semibold text-amber-800">
+            <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-semibold text-amber-800">
               <input
                 type="checkbox"
                 checked={confirmPendingSkip}
@@ -435,7 +435,7 @@ function R1TiebreakPanel({
                     {item.anonymousCode}
                   </span>
                 </div>
-                <div className="mt-3 flex items-center justify-between gap-2">
+                <div className="mt-3 flex min-h-[44px] items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#1E293B]">{item.title}</span>
                   <input
                     type="checkbox"
@@ -609,7 +609,7 @@ function R2SupplementOpsPanel({
                       <a
                         href={getSvgDownloadUrl(item.id)}
                         download
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Tải .svg</span>
@@ -633,7 +633,7 @@ function R2SupplementOpsPanel({
                             setReviewTargetId(reviewTargetId === item.id ? null : item.id);
                             setReviewReason('');
                           }}
-                          className="min-h-[36px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                          className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
                         >
                           Yêu cầu nộp lại
                         </button>
@@ -641,7 +641,7 @@ function R2SupplementOpsPanel({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleDisqualify(item)}
-                          className="min-h-[36px] rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+                          className="min-h-[44px] rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
                         >
                           {isBusy ? 'Đang xử lý...' : 'Loại quá hạn & đôn bài kế tiếp'}
                         </button>
@@ -711,7 +711,7 @@ function R2SupplementOpsPanel({
             {tieReserveModal.tiedReserves.map((res) => (
               <label
                 key={res.id}
-                className="flex cursor-pointer items-center gap-3 rounded-xl border border-rose-200 bg-[#FFFFFF] p-3"
+                className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-rose-200 bg-[#FFFFFF] p-3"
               >
                 <input
                   type="radio"
@@ -883,14 +883,14 @@ function FinalTiebreakOpsPanel({
                   'Đã đóng sớm phiên bình chọn Tie-break',
                 )
               }
-              className="min-h-[36px] rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white"
+              className="min-h-[44px] rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white"
             >
               Đồng ý đóng
             </button>
             <button
               type="button"
               onClick={() => setConfirmEarlyClose(false)}
-              className="min-h-[36px] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#475569]"
+              className="min-h-[44px] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#475569]"
             >
               Hủy
             </button>
