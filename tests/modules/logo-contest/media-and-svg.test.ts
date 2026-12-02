@@ -483,6 +483,14 @@ describe('validateAndSanitizeSvg', () => {
     expect(sanitizedSvg).toContain('fill: #123456');
     expect(sanitizedSvg).toContain('stroke: #000');
   });
+
+  it('rejects deeply nested @media blocks in <style> without throwing RangeError stack overflow', async () => {
+    const nesting = 15000;
+    const deeplyNestedCss = `${'@media screen { '.repeat(nesting)}.a { fill: red; }${' }'.repeat(nesting)}`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>${deeplyNestedCss}</style><rect width="10" height="10"/></svg>`;
+
+    await expectContestError(() => validateAndSanitizeSvg(Buffer.from(svg, 'utf8')), 400, 'INVALID_SVG');
+  });
 });
 
 describe('Logo Contest storage helpers', () => {

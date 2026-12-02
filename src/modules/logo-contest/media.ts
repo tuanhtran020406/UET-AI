@@ -14,6 +14,7 @@ export const MAX_CONTEST_IMAGE_DIMENSION = 1600;
 export const MAX_CONTEST_SVG_BYTES = 2 * 1024 * 1024;
 
 const MAX_SVG_XML_DEPTH = 64;
+const MAX_CSS_BLOCK_DEPTH = 16;
 const CONTEST_SLUG_RE = /^[a-z0-9-]+$/;
 const INTERNAL_FRAGMENT_RE = /^#[A-Za-z_][A-Za-z0-9_.:-]*$/;
 const XML_NCNAME_RE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
@@ -722,7 +723,15 @@ function sanitizeCssDeclarations(rawDeclarations: string): string {
   return safeDecls.join('; ');
 }
 
-function sanitizeCssBlocks(css: string): string {
+function sanitizeCssBlocks(css: string, blockDepth = 0): string {
+  if (blockDepth > MAX_CSS_BLOCK_DEPTH) {
+    throw new LogoContestError(
+      `Độ sâu lồng khối CSS trong SVG vượt quá giới hạn ${MAX_CSS_BLOCK_DEPTH} tầng`,
+      400,
+      'INVALID_SVG',
+    );
+  }
+
   let i = 0;
   const out: string[] = [];
 
@@ -767,7 +776,7 @@ function sanitizeCssBlocks(css: string): string {
     if (header.startsWith('@')) {
       const lowerHeader = header.toLowerCase();
       if (lowerHeader.startsWith('@media')) {
-        const inner = sanitizeCssBlocks(body);
+        const inner = sanitizeCssBlocks(body, blockDepth + 1);
         if (inner) {
           out.push(`${header} { ${inner} }`);
         }
