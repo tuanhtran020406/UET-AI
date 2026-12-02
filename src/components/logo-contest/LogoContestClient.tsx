@@ -83,7 +83,7 @@ export function LogoContestClient({ initialWorkspace }: LogoContestClientProps) 
     setRefreshing(true);
     try {
       const data = await apiRequest<{ ok: true; workspace: LogoContestWorkspaceDTO }>(
-        '/api/events/logo-contest',
+        `/api/events/logo-contest?slug=${encodeURIComponent(workspace.contest.slug)}`,
       );
       if (data.workspace) {
         setWorkspace(data.workspace);
@@ -95,7 +95,7 @@ export function LogoContestClient({ initialWorkspace }: LogoContestClientProps) 
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [workspace.contest.slug]);
 
   const phaseMeta = PHASE_META[contest.phase];
   const currentStepIdx = getStepperStageIndex(contest.phase);

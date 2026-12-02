@@ -352,10 +352,12 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     expect(html).not.toContain('Đã chọn');
   });
 
-  it('allows alumni to view the read-only archive when phase is published', async () => {
+  it('allows alumni to view the read-only archive when phase is published without SVG download links', async () => {
     const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: alumniMember });
-    mocks.getWorkspace.mockResolvedValue(makePublishedWorkspace());
+    const publishedWs = makePublishedWorkspace();
+    publishedWs.gallerySubmissions[0].hasSvg = true;
+    mocks.getWorkspace.mockResolvedValue(publishedWs);
 
     const element = await LogoContestPage();
     const html = renderToStaticMarkup(element);
@@ -364,6 +366,39 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     expect(html).toContain('Biểu tượng Mạng Nơ-ron Xanh');
     expect(html).toContain('Trần Minh Khôi');
     expect(html).not.toContain('Bài nộp của tôi');
+    expect(html).not.toContain('/api/events/logo-contest/submissions/');
+  });
+
+  it('hides published SVG download links for regular members while rendering them for BCN', async () => {
+    const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
+
+    const memberPublishedWs = makePublishedWorkspace();
+    memberPublishedWs.gallerySubmissions[0].hasSvg = true;
+    mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: activeMember });
+    mocks.getWorkspace.mockResolvedValue(memberPublishedWs);
+
+    const memberHtml = renderToStaticMarkup(await LogoContestPage());
+    expect(memberHtml).toContain('Biểu tượng Mạng Nơ-ron Xanh');
+    expect(memberHtml).not.toContain('/api/events/logo-contest/submissions/');
+
+    const bcnMember: CoreMemberSession = {
+      ...activeMember,
+      userId: 'member-bcn-1',
+      fullName: 'Le BCN',
+      isBcn: true,
+      positionLabel: 'Trưởng ban Chuyên môn',
+    };
+    const bcnPublishedWs = makePublishedWorkspace();
+    bcnPublishedWs.viewer.role = 'bcn';
+    bcnPublishedWs.viewer.canOperate = true;
+    bcnPublishedWs.gallerySubmissions[0].hasSvg = true;
+    mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: bcnMember });
+    mocks.getWorkspace.mockResolvedValue(bcnPublishedWs);
+
+    const bcnHtml = renderToStaticMarkup(await LogoContestPage());
+    expect(bcnHtml).toContain('href="/api/events/logo-contest/submissions/sub-win-1/svg"');
+    expect(bcnHtml).toContain('Tải tệp vector (.svg)');
+    expect(bcnHtml).toContain('download=""');
   });
 
   it('renders interactive contest workspace for active members', async () => {

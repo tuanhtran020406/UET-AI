@@ -484,6 +484,27 @@ describe('validateAndSanitizeSvg', () => {
     expect(sanitizedSvg).toContain('stroke: #000');
   });
 
+  it('blocks double-escaped CSS payloads (\\\\5c\\\\5c 75rl, \\\\5c\\\\5c 65xpression, \\\\5c\\\\5c 6aavascript) in <style> and style=""', () => {
+    const doubleEscapedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <style>
+        .leak { background: \\5c\\5c 75rl("https://evil.com/leak.png"); fill: #0284c7; }
+        .expr { width: \\5c\\5c 65xpression(alert(1)); }
+        .js { mask: \\5c\\5c 6aavascript:alert(2); }
+      </style>
+      <rect width="50" height="50" style="background: \\5c\\5c 75rl(&quot;https://evil.com/inline.png&quot;); stroke: #111;" fill="\\5c\\5c 75rl('https://evil.com/attr.png')"/>
+    </svg>`;
+
+    const { sanitizedSvg } = validateAndSanitizeSvg(Buffer.from(doubleEscapedSvg, 'utf8'));
+
+    expect(sanitizedSvg).not.toContain('https://evil.com');
+    expect(sanitizedSvg).not.toMatch(/75rl/i);
+    expect(sanitizedSvg).not.toMatch(/65xpression/i);
+    expect(sanitizedSvg).not.toMatch(/6aavascript/i);
+    expect(sanitizedSvg).not.toContain('\\');
+    expect(sanitizedSvg).toContain('fill: #0284c7');
+    expect(sanitizedSvg).toContain('stroke: #111');
+  });
+
   it('rejects deeply nested @media blocks in <style> without throwing RangeError stack overflow', async () => {
     const nesting = 15000;
     const deeplyNestedCss = `${'@media screen { '.repeat(nesting)}.a { fill: red; }${' }'.repeat(nesting)}`;
@@ -572,7 +593,24 @@ describe('Logo Contest storage helpers', () => {
     );
     await expectContestError(
       downloadLogoContestSvg(`${INTERNAL_MEDIA_PREFIX}logo-contest/c/svg/missing.svg`, storage.client),
+      400,
+      'INVALID_SVG_REF',
+    );
+    await expectContestError(
+      downloadLogoContestSvg(
+        `${INTERNAL_MEDIA_PREFIX}logo-contest/c/images/00000000-0000-4000-8000-000000000000.svg`,
+        storage.client,
+      ),
+      400,
+      'INVALID_SVG_REF',
+    );
+    await expectContestError(
+      downloadLogoContestSvg(
+        `${INTERNAL_MEDIA_PREFIX}logo-contest/c/svg/00000000-0000-4000-8000-000000000000.svg`,
+        storage.client,
+      ),
       404,
+      'SVG_NOT_FOUND',
     );
   });
 });

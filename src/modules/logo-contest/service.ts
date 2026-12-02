@@ -940,6 +940,81 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
     });
   }
 
+  async function castSingleRoundVote(params: {
+    contestId: string;
+    round: 'r2' | 'final_tiebreak';
+    voterMemberId: string;
+    submissionId: string;
+    voteLimit: number;
+  }): Promise<{ voted: boolean; votesUsed: number; voteLimit: number }> {
+    const repo = getRepo();
+    const { contestId, round, voterMemberId, submissionId, voteLimit } = params;
+    const existingVotes = await repo.listVotes(contestId, round, voterMemberId);
+    const sameVote = existingVotes.find((v) => v.submission_id === submissionId);
+
+    if (sameVote) {
+      await repo.deleteVote(contestId, sameVote.id);
+      return {
+        voted: false,
+        votesUsed: Math.max(0, existingVotes.length - 1),
+        voteLimit,
+      };
+    }
+
+    const previousVotes = existingVotes.filter((v) => v.submission_id !== submissionId);
+    for (const prev of previousVotes) {
+      await repo.deleteVote(contestId, prev.id);
+    }
+
+    let inserted;
+    try {
+      inserted = await repo.insertVote({
+        contest_id: contestId,
+        round,
+        voter_member_id: voterMemberId,
+        submission_id: submissionId,
+      });
+    } catch {
+      if (previousVotes.length > 0) {
+        try {
+          await repo.insertVote({
+            contest_id: contestId,
+            round,
+            voter_member_id: voterMemberId,
+            submission_id: previousVotes[0].submission_id,
+          });
+        } catch {
+          // Best-effort restore only
+        }
+      }
+      throw new LogoContestError(
+        'Yêu cầu bình chọn xung đột, vui lòng thử lại',
+        409,
+        'VOTE_CONFLICT',
+      );
+    }
+
+    const afterVotes = await repo.listVotes(contestId, round, voterMemberId);
+    if (afterVotes.length > 1) {
+      try {
+        await repo.deleteVote(contestId, inserted.id);
+      } catch {
+        // Best-effort rollback only
+      }
+      throw new LogoContestError(
+        'Yêu cầu bình chọn xung đột, vui lòng thử lại',
+        409,
+        'VOTE_CONFLICT',
+      );
+    }
+
+    return {
+      voted: true,
+      votesUsed: afterVotes.length,
+      voteLimit,
+    };
+  }
+
   async function castOrToggleVote(
     slug: string,
     viewer: LogoContestViewer,
@@ -990,16 +1065,30 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
-      await repo.insertVote({
+      const inserted = await repo.insertVote({
         contest_id: contest.id,
         round: 'r1',
         voter_member_id: member.userId,
         submission_id: submission.id,
       });
 
+      const afterVotes = await repo.listVotes(contest.id, 'r1', member.userId);
+      if (afterVotes.length > voteLimit) {
+        try {
+          await repo.deleteVote(contest.id, inserted.id);
+        } catch {
+          // Best-effort rollback only
+        }
+        throw new LogoContestError(
+          `Bạn đã sử dụng hết ${voteLimit} lượt bình chọn Vòng 1`,
+          400,
+          'VOTE_LIMIT_REACHED',
+        );
+      }
+
       return {
         voted: true,
-        votesUsed: existingVotes.length + 1,
+        votesUsed: afterVotes.length,
         voteLimit,
       };
     }
@@ -1029,33 +1118,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
-      const existingVotes = await repo.listVotes(contest.id, 'r2', member.userId);
-      const sameVote = existingVotes.find((v) => v.submission_id === submission.id);
-
-      if (sameVote) {
-        await repo.deleteVote(contest.id, sameVote.id);
-        return {
-          voted: false,
-          votesUsed: Math.max(0, existingVotes.length - 1),
-          voteLimit: R2_MEMBER_VOTE_LIMIT,
-        };
-      }
-
-      for (const prev of existingVotes) {
-        await repo.deleteVote(contest.id, prev.id);
-      }
-      await repo.insertVote({
-        contest_id: contest.id,
+      return castSingleRoundVote({
+        contestId: contest.id,
         round: 'r2',
-        voter_member_id: member.userId,
-        submission_id: submission.id,
-      });
-
-      return {
-        voted: true,
-        votesUsed: 1,
+        voterMemberId: member.userId,
+        submissionId: submission.id,
         voteLimit: R2_MEMBER_VOTE_LIMIT,
-      };
+      });
     }
 
     if (contest.phase === 'final_tiebreak') {
@@ -1086,33 +1155,13 @@ export function createLogoContestService(deps?: LogoContestServiceDeps) {
         );
       }
 
-      const existingVotes = await repo.listVotes(contest.id, 'final_tiebreak', member.userId);
-      const sameVote = existingVotes.find((v) => v.submission_id === submission.id);
-
-      if (sameVote) {
-        await repo.deleteVote(contest.id, sameVote.id);
-        return {
-          voted: false,
-          votesUsed: Math.max(0, existingVotes.length - 1),
-          voteLimit: TIEBREAK_VOTE_LIMIT,
-        };
-      }
-
-      for (const prev of existingVotes) {
-        await repo.deleteVote(contest.id, prev.id);
-      }
-      await repo.insertVote({
-        contest_id: contest.id,
+      return castSingleRoundVote({
+        contestId: contest.id,
         round: 'final_tiebreak',
-        voter_member_id: member.userId,
-        submission_id: submission.id,
-      });
-
-      return {
-        voted: true,
-        votesUsed: 1,
+        voterMemberId: member.userId,
+        submissionId: submission.id,
         voteLimit: TIEBREAK_VOTE_LIMIT,
-      };
+      });
     }
 
     throw new LogoContestError(

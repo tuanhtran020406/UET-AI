@@ -305,7 +305,7 @@ export function ScreeningTab({
               <ScreeningRowCard
                 key={item.id}
                 submission={item}
-                indexLabel={item.anonymousCode ?? `Đã duyệt #${idx + 1}`}
+                indexLabel={item.anonymousCode ?? `Đã xử lý #${idx + 1}`}
                 phase={phase}
                 onRefresh={onRefresh}
                 onOpenLightbox={onOpenLightbox}

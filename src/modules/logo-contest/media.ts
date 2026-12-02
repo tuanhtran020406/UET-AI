@@ -16,6 +16,7 @@ export const MAX_CONTEST_SVG_BYTES = 2 * 1024 * 1024;
 const MAX_SVG_XML_DEPTH = 64;
 const MAX_CSS_BLOCK_DEPTH = 16;
 const CONTEST_SLUG_RE = /^[a-z0-9-]+$/;
+const CONTEST_SVG_PATH_RE = /^logo-contest\/[a-z0-9-]+\/svg\/[a-f0-9-]+\.svg$/i;
 const INTERNAL_FRAGMENT_RE = /^#[A-Za-z_][A-Za-z0-9_.:-]*$/;
 const XML_NCNAME_RE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -619,15 +620,17 @@ function assertValidRootDimensions(root: XmlElementNode): void {
 }
 
 function decodeCssEscapes(css: string): string {
-  return css
-    .replace(/\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?/g, (_m, hex: string) => {
-      const cp = Number.parseInt(hex, 16);
+  return css.replace(/\\([0-9a-fA-F]{1,6}[ \t\r\n\f]?|[^\r\n\f])/g, (_m, token: string) => {
+    const hexMatch = /^([0-9a-fA-F]{1,6})[ \t\r\n\f]?$/.exec(token);
+    if (hexMatch) {
+      const cp = Number.parseInt(hexMatch[1], 16);
       if (!Number.isSafeInteger(cp) || cp === 0 || cp > 0x10ffff) {
         return ' ';
       }
       return String.fromCodePoint(cp);
-    })
-    .replace(/\\([^\r\n\f])/g, '$1');
+    }
+    return token;
+  });
 }
 
 function stripCssComments(css: string): string {
@@ -661,6 +664,7 @@ function hasOnlyInternalUrls(text: string): boolean {
 function containsDangerousCssPayload(text: string): boolean {
   const compact = text.replace(/[\u0000-\u001f\u007f]+/g, '');
   if (
+    compact.includes('\\') ||
     /@import\b/i.test(compact) ||
     /expression\s*\(/i.test(compact) ||
     /javascript\s*:/i.test(compact) ||
@@ -852,6 +856,7 @@ function sanitizeAttribute(
 
   const decodedForCheck = decodeCssEscapes(rawValue).replace(/[\u0000-\u001f\u007f]+/g, '');
   if (
+    decodedForCheck.includes('\\') ||
     /javascript\s*:/i.test(decodedForCheck) ||
     /vbscript\s*:/i.test(decodedForCheck) ||
     /expression\s*\(/i.test(decodedForCheck) ||
@@ -1105,7 +1110,7 @@ export async function downloadLogoContestSvg(
   storage?: StorageAdminLike,
 ): Promise<Buffer> {
   const ref = parseStorageMediaRef(storedRef);
-  if (!ref || ref.bucket !== 'internal-media' || !ref.path.startsWith('logo-contest/')) {
+  if (!ref || ref.bucket !== 'internal-media' || !CONTEST_SVG_PATH_RE.test(ref.path)) {
     throw new LogoContestError('Tham chiếu tệp SVG không hợp lệ', 400, 'INVALID_SVG_REF');
   }
 

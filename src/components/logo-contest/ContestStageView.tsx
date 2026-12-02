@@ -189,6 +189,7 @@ export function ContestStageView({
 }: ContestStageViewProps) {
   const { contest, viewer, mySubmissions, gallerySubmissions } = workspace;
   const [votingId, setVotingId] = useState<string | null>(null);
+  const isAnyVotePending = votingId !== null;
 
   async function handleToggleVote(submissionId: string) {
     setVotingId(submissionId);
@@ -376,7 +377,7 @@ export function ContestStageView({
                     {viewer.canVoteR1 && (
                       <button
                         type="button"
-                        disabled={item.isOwnSubmission || isBusy}
+                        disabled={item.isOwnSubmission || isAnyVotePending}
                         onClick={() => handleToggleVote(item.id)}
                         className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
                           item.isOwnSubmission
@@ -395,7 +396,7 @@ export function ContestStageView({
                           {item.isOwnSubmission
                             ? 'Bài của bạn'
                             : isBusy
-                              ? 'Đang xử lý...'
+                              ? 'Đang lưu...'
                               : item.hasVoted
                                 ? 'Đã bình chọn'
                                 : 'Bình chọn'}
@@ -643,7 +644,7 @@ export function ContestStageView({
                     {viewer.canVoteR2 && (
                       <button
                         type="button"
-                        disabled={item.isOwnSubmission || isBusy}
+                        disabled={item.isOwnSubmission || isAnyVotePending}
                         onClick={() => handleToggleVote(item.id)}
                         className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-colors ${
                           item.isOwnSubmission
@@ -662,7 +663,7 @@ export function ContestStageView({
                           {item.isOwnSubmission
                             ? 'Bài của bạn'
                             : isBusy
-                              ? 'Đang xử lý...'
+                              ? 'Đang lưu...'
                               : item.hasVoted
                                 ? 'Đã chọn phương án này'
                                 : 'Bình chọn phương án này'}
@@ -793,7 +794,7 @@ export function ContestStageView({
                 {viewer.canVoteTiebreak && (
                   <button
                     type="button"
-                    disabled={item.isOwnSubmission || isExpired || isBusy}
+                    disabled={item.isOwnSubmission || isExpired || isAnyVotePending}
                     onClick={() => handleToggleVote(item.id)}
                     className={`mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
                       item.isOwnSubmission || isExpired
@@ -814,7 +815,7 @@ export function ContestStageView({
                         : isExpired
                           ? 'Đã hết thời gian bình chọn'
                           : isBusy
-                            ? 'Đang xử lý...'
+                            ? 'Đang lưu...'
                             : item.hasVoted
                               ? 'Đã chọn Quán quân'
                               : 'Bình chọn Tie-break'}
@@ -908,6 +909,19 @@ export function ContestStageView({
                   <p className="mt-1">{contest.tiebreakResolutionReason}</p>
                 </div>
               )}
+
+              {viewer.canOperate && winner.hasSvg && (
+                <div className="pt-1">
+                  <a
+                    href={getSvgDownloadUrl(winner.id)}
+                    download
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#1E293B] transition-colors hover:border-[#0284C7] hover:bg-[#E0F2FE]"
+                  >
+                    <Download className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
+                    <span>Tải tệp vector (.svg)</span>
+                  </a>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -935,6 +949,7 @@ export function ContestStageView({
                   <th className="px-3 py-3 text-right">BCN 30%</th>
                   <th className="px-3 py-3 text-right">Tổng điểm</th>
                   <th className="px-3 py-3 text-right">Tie-break</th>
+                  {viewer.canOperate && <th className="px-3 py-3 text-right">Vector</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -965,6 +980,22 @@ export function ContestStageView({
                     <td className="px-3 py-3 text-right text-[#475569]">
                       {row.tiebreakVoteCount > 0 ? row.tiebreakVoteCount : '-'}
                     </td>
+                    {viewer.canOperate && (
+                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                        {row.hasSvg ? (
+                          <a
+                            href={getSvgDownloadUrl(row.id)}
+                            download
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0369A1] transition-colors hover:border-[#0284C7] hover:bg-[#E0F2FE]"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>.svg</span>
+                          </a>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1026,6 +1057,16 @@ export function ContestStageView({
                   <p className="line-clamp-3 whitespace-pre-wrap text-xs text-[#475569]">
                     {item.meaningText}
                   </p>
+                )}
+                {viewer.canOperate && item.hasSvg && (
+                  <a
+                    href={getSvgDownloadUrl(item.id)}
+                    download
+                    className="mt-1 inline-flex min-h-[44px] items-center gap-2 self-start rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#1E293B] transition-colors hover:border-[#0284C7] hover:bg-[#E0F2FE]"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+                    <span>Tải tệp vector (.svg)</span>
+                  </a>
                 )}
               </div>
             </article>

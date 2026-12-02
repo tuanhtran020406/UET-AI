@@ -310,7 +310,9 @@ function createInMemoryContestRepo(
           v.contest_id === input.contest_id &&
           v.round === input.round &&
           v.voter_member_id === input.voter_member_id &&
-          v.submission_id === input.submission_id,
+          (v.submission_id === input.submission_id ||
+            input.round === 'r2' ||
+            input.round === 'final_tiebreak'),
       );
       if (duplicate) {
         throw new Error('Duplicate vote');
@@ -1546,5 +1548,132 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     expect(ws.contest.winnerSubmissionId).toBe(sub1.id);
     expect(ws.contest.finalSnapshot?.tiebreakUsed).toBe(false);
     expect(h.buckets['internal-media'].size).toBeGreaterThan(0);
+  });
+
+  it('7. enforces R1 and R2 vote limits under concurrent Promise.all requests and restores previous vote on switch conflict', async () => {
+    const h = setupHarness();
+    const png = await createValidSquarePng();
+    const svg = createValidSvg();
+
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r1_submission',
+    });
+
+    const subs = [];
+    for (let i = 0; i < 4; i++) {
+      const sub = await h.service.createSubmission(
+        DEFAULT_CONTEST_SLUG,
+        asViewer(h.regularMembers[i]),
+        { title: `Logo Concurrent ${i + 1}`, fileBuffer: png },
+      );
+      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), sub.id, {
+        decision: 'approved',
+      });
+      subs.push(sub);
+    }
+
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      action: 'advance_phase',
+      targetPhase: 'r1_voting',
+    });
+
+    const voter = h.regularMembers[5];
+    const contestId = h.contests.get(DEFAULT_CONTEST_SLUG)!.id;
+
+    // Voter uses 2 of 3 R1 votes sequentially, then fires 2 concurrent votes
+    await h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+      submissionId: subs[0].id,
+    });
+    await h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+      submissionId: subs[1].id,
+    });
+
+    const r1Concurrent = await Promise.allSettled([
+      h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+        submissionId: subs[2].id,
+      }),
+      h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+        submissionId: subs[3].id,
+      }),
+    ]);
+
+    const r1Votes = await h.repo.listVotes(contestId, 'r1', voter.userId);
+    expect(r1Votes.length).toBeLessThanOrEqual(3);
+    const r1Rejected = r1Concurrent.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+    expect(r1Rejected.length).toBeGreaterThanOrEqual(1);
+    for (const rej of r1Rejected) {
+      expect(rej.reason).toBeInstanceOf(LogoContestError);
+      expect((rej.reason as LogoContestError).status).toBe(400);
+      expect((rej.reason as LogoContestError).code).toBe('VOTE_LIMIT_REACHED');
+    }
+
+    // Advance to R2 voting
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      action: 'advance_phase',
+      targetPhase: 'r2_supplement',
+    });
+    for (let i = 0; i < 4; i++) {
+      await h.service.submitR2Supplement(
+        DEFAULT_CONTEST_SLUG,
+        asViewer(h.regularMembers[i]),
+        subs[i].id,
+        {
+          meaningText: `Ý nghĩa thiết kế phương án ${i + 1} đạt độ dài tối thiểu.`,
+          svgBuffer: svg,
+        },
+      );
+    }
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      action: 'advance_phase',
+      targetPhase: 'r2_voting',
+    });
+
+    // R2 concurrent initial vote: at most 1 vote stored, conflict rejected with 409 VOTE_CONFLICT
+    const r2Concurrent = await Promise.allSettled([
+      h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+        submissionId: subs[0].id,
+      }),
+      h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+        submissionId: subs[1].id,
+      }),
+    ]);
+
+    const r2Votes = await h.repo.listVotes(contestId, 'r2', voter.userId);
+    expect(r2Votes).toHaveLength(1);
+    const r2Rejected = r2Concurrent.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+    expect(r2Rejected).toHaveLength(1);
+    expect(r2Rejected[0].reason).toBeInstanceOf(LogoContestError);
+    expect((r2Rejected[0].reason as LogoContestError).status).toBe(409);
+    expect((r2Rejected[0].reason as LogoContestError).code).toBe('VOTE_CONFLICT');
+
+    // R2 switch conflict: if insertVote fails after deleting previous vote, previous vote is restored
+    const currentVoteSubId = r2Votes[0].submission_id;
+    const otherSubId = currentVoteSubId === subs[0].id ? subs[1].id : subs[0].id;
+    const origInsertVote = h.repo.insertVote.bind(h.repo);
+    let failNextInsert = true;
+    h.repo.insertVote = async (input) => {
+      if (failNextInsert) {
+        failNextInsert = false;
+        throw new Error('simulated unique constraint conflict');
+      }
+      return origInsertVote(input);
+    };
+
+    await expectContestError(
+      h.service.castOrToggleVote(DEFAULT_CONTEST_SLUG, asViewer(voter), {
+        submissionId: otherSubId,
+      }),
+      409,
+      'VOTE_CONFLICT',
+    );
+
+    const r2VotesAfterRollback = await h.repo.listVotes(contestId, 'r2', voter.userId);
+    expect(r2VotesAfterRollback).toHaveLength(1);
+    expect(r2VotesAfterRollback[0].submission_id).toBe(currentVoteSubId);
   });
 });

@@ -103,6 +103,9 @@ describe('0002_logo_contest.sql schema migration', () => {
     }
 
     expect(normalized).toContain('unique (contest_id, round, voter_member_id, submission_id)');
+    expect(normalized).toContain(
+      "create unique index if not exists idx_logo_contest_votes_single_round on public.logo_contest_votes (contest_id, round, voter_member_id) where round in ('r2', 'final_tiebreak')",
+    );
     expect(normalized).toContain('unique (contest_id, submission_id, judge_member_id)');
 
     const phases: ContestPhase[] = [

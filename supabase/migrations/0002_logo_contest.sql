@@ -127,6 +127,10 @@ create table if not exists public.logo_contest_votes (
 create index if not exists idx_logo_contest_votes_voter
   on public.logo_contest_votes (contest_id, round, voter_member_id);
 
+create unique index if not exists idx_logo_contest_votes_single_round
+  on public.logo_contest_votes (contest_id, round, voter_member_id)
+  where round in ('r2', 'final_tiebreak');
+
 alter table public.logo_contest_votes enable row level security;
 
 -- 4. logo_contest_bcn_scores
