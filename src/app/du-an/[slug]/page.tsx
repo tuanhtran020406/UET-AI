@@ -7,7 +7,7 @@ import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { getClubSettings } from '@/modules/club/repository';
 import { renderAcademicMarkdown } from '@/modules/content/markdown';
-import { safeGetCoreMemberSession } from '@/modules/pages/data';
+import { safeGetCoreMemberSession, safeGetSiteHeaderAdminContext } from '@/modules/pages/data';
 import {
   PROJECT_CATEGORY_LABELS,
   resolvePublicAppUrl,
@@ -56,8 +56,9 @@ export default async function ProjectDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [member, settings, project] = await Promise.all([
+  const [member, admin, settings, project] = await Promise.all([
     safeGetCoreMemberSession(),
+    safeGetSiteHeaderAdminContext(),
     getClubSettings(),
     getPublicProjectBySlug(slug),
   ]);
@@ -75,22 +76,26 @@ export default async function ProjectDetailPage({
   const paperUrl = sanitizeExternalHttpUrl(project.paperUrl);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
-      <SiteHeader member={member} />
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <SiteHeader member={member} admin={admin} />
 
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
           <Link
             href="/du-an"
-            className="mb-6 inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-[#475569] transition-colors hover:text-[var(--brand-primary)]"
+            className="mb-6 inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--brand-teal)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Quay lại danh sách Dự án</span>
           </Link>
 
           <header className="max-w-[740px] space-y-4">
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:leading-[1.15]">
+              {project.title}
+            </h1>
+
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-soft)] px-3 py-1 text-[var(--brand-primary-hover)]">
+              <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--brand-teal-soft)] px-3 py-1 text-[var(--brand-teal)]">
                 {project.category === 'game' ? (
                   <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : null}
@@ -99,37 +104,37 @@ export default async function ProjectDetailPage({
                 ) : null}
                 <span>{PROJECT_CATEGORY_LABELS[project.category]}</span>
               </span>
-              <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 text-[#475569]">
+              <span className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 font-mono tabular-nums text-[var(--ink-secondary)]">
                 Năm {project.year}
               </span>
               {project.awardRank ? (
-                <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-800">
+                <span className="rounded-full border border-[var(--accent-gold)]/30 bg-[var(--accent-gold-soft)] px-3 py-1 text-[var(--accent-gold-ink)]">
                   {project.awardRank}
                 </span>
               ) : null}
             </div>
 
-            <h1 className="text-3xl font-bold tracking-tight text-[#1E293B] sm:text-4xl">
-              {project.title}
-            </h1>
-
             {project.summary ? (
-              <p className="text-base leading-relaxed text-[#475569] sm:text-lg">
+              <p className="text-base leading-relaxed text-[var(--ink-secondary)] sm:text-lg">
                 {project.summary}
               </p>
             ) : null}
 
             {project.authorsText || project.venueOrCompetition ? (
-              <div className="space-y-1 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-sm text-[#475569]">
+              <div className="space-y-1 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--ink-secondary)]">
                 {project.authorsText ? (
                   <p>
-                    <span className="font-semibold text-[#1E293B]">Tác giả / Nhóm thực hiện:</span>{' '}
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      Tác giả / Nhóm thực hiện:
+                    </span>{' '}
                     {project.authorsText}
                   </p>
                 ) : null}
                 {project.venueOrCompetition ? (
                   <p>
-                    <span className="font-semibold text-[#1E293B]">Hội nghị / Cuộc thi:</span>{' '}
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      Hội nghị / Cuộc thi:
+                    </span>{' '}
                     {project.venueOrCompetition}
                   </p>
                 ) : null}
@@ -141,7 +146,7 @@ export default async function ProjectDetailPage({
                 {project.domainTags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#475569]"
+                    className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-xs font-medium text-[var(--ink-secondary)]"
                   >
                     {tag}
                   </span>
@@ -156,7 +161,7 @@ export default async function ProjectDetailPage({
                     href={demoOrPlayUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                   >
                     {project.category === 'game' ? (
                       <Gamepad2 className="h-4 w-4" aria-hidden="true" />
@@ -172,7 +177,7 @@ export default async function ProjectDetailPage({
                     href={repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#1E293B] transition-colors hover:border-sky-200 hover:text-[var(--brand-primary)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-teal)]"
                   >
                     <Github className="h-4 w-4" aria-hidden="true" />
                     <span>Mã nguồn GitHub</span>
@@ -184,9 +189,9 @@ export default async function ProjectDetailPage({
                     href={paperUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#1E293B] transition-colors hover:border-sky-200 hover:text-[var(--brand-primary)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-teal)]"
                   >
-                    <BookOpen className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+                    <BookOpen className="h-4 w-4 text-[var(--brand-teal)]" aria-hidden="true" />
                     <span>Bài báo / Tài liệu</span>
                   </a>
                 ) : null}
@@ -195,7 +200,7 @@ export default async function ProjectDetailPage({
           </header>
 
           {project.coverImageUrl ? (
-            <div className="mt-8 max-w-[740px] overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]">
+            <div className="mt-8 max-w-[740px] overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
               <img
                 src={project.coverImageUrl}
                 alt={project.title}

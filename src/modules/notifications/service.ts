@@ -16,7 +16,7 @@ const DEFAULT_NOTIFICATION_LIMIT = 25;
  */
 export function getAllowedScopesForMember(member: CoreMemberSession | null): NotificationScope[] {
   if (!member || member.status === 'locked') {
-    return ['public'];
+    return [];
   }
   if (member.status === 'alumni') {
     return ['public', 'members', 'personal'];
@@ -62,11 +62,23 @@ export function createNotificationService(deps: NotificationServiceDeps = {}) {
   async function listForViewer(
     member: CoreMemberSession | null,
     limit: number = DEFAULT_NOTIFICATION_LIMIT,
+    options?: { isAdmin?: boolean },
   ): Promise<NotificationListResult> {
-    const repo = getRepo();
+    const isAdmin = Boolean(options?.isAdmin);
     const isActiveOrAlumniMember = member !== null && member.status !== 'locked';
+    if (!isAdmin && !isActiveOrAlumniMember) {
+      return {
+        viewerType: 'guest',
+        notifications: [],
+        unreadCount: 0,
+      };
+    }
+
+    const repo = getRepo();
     const viewerMemberId = isActiveOrAlumniMember ? member.userId : null;
-    const scopes = getAllowedScopesForMember(member);
+    const scopes: NotificationScope[] = isActiveOrAlumniMember
+      ? getAllowedScopesForMember(member)
+      : ['public', 'members', 'active_members'];
 
     const rows = await repo.listForViewer({
       scopes,
@@ -84,7 +96,7 @@ export function createNotificationService(deps: NotificationServiceDeps = {}) {
 
     if (!viewerMemberId) {
       return {
-        viewerType: 'guest',
+        viewerType: 'member',
         notifications: visibleRows.map((row) => toNotificationDTO(row, false)),
         unreadCount: visibleRows.length,
       };

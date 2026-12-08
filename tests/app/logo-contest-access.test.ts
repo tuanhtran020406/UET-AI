@@ -148,6 +148,7 @@ function makePublishedWorkspace(): LogoContestWorkspaceDTO {
         ],
       },
     },
+    archivedSeasons: [],
     viewer: {
       role: 'member',
       canParticipate: false,
@@ -216,6 +217,7 @@ function makeActiveMemberR1VotingWorkspace(): LogoContestWorkspaceDTO {
       publishedAt: null,
       finalSnapshot: null,
     },
+    archivedSeasons: [],
     viewer: {
       role: 'member',
       canParticipate: true,
@@ -330,7 +332,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
       new LogoContestError('Vui lòng đăng nhập để truy cập cuộc thi', 401, 'UNAUTHENTICATED'),
     );
 
-    await expect(pageMod.default()).rejects.toThrow(
+    await expect(pageMod.default({})).rejects.toThrow(
       'REDIRECT:/dang-nhap?next=%2Fevents%2Flogo-contest',
     );
   });
@@ -342,7 +344,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
       new LogoContestError('Hoạt động chỉ dành cho thành viên đang hoạt động', 403, 'ALUMNI_BLOCKED'),
     );
 
-    const element = await LogoContestPage();
+    const element = await LogoContestPage({});
     const html = renderToStaticMarkup(element);
 
     expect(html).toContain('Hoạt động chỉ dành cho thành viên đang hoạt động');
@@ -352,24 +354,25 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     expect(html).not.toContain('Đã chọn');
   });
 
-  it('allows alumni to view the read-only archive when phase is published without SVG download links', async () => {
+  it('allows alumni to view the read-only archive when phase is published without titles or SVG download links', async () => {
     const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: alumniMember });
     const publishedWs = makePublishedWorkspace();
     publishedWs.gallerySubmissions[0].hasSvg = true;
     mocks.getWorkspace.mockResolvedValue(publishedWs);
 
-    const element = await LogoContestPage();
+    const element = await LogoContestPage({});
     const html = renderToStaticMarkup(element);
 
     expect(html).toContain('Cuộc thi Thiết kế Logo CLB UET AI');
-    expect(html).toContain('Biểu tượng Mạng Nơ-ron Xanh');
+    expect(html).toContain('Lưu trữ kết quả chính thức');
     expect(html).toContain('Trần Minh Khôi');
+    expect(html).not.toContain('Biểu tượng Mạng Nơ-ron Xanh');
     expect(html).not.toContain('Bài nộp của tôi');
     expect(html).not.toContain('/api/events/logo-contest/submissions/');
   });
 
-  it('hides published SVG download links for regular members while rendering them for BCN', async () => {
+  it('hides published SVG download links and Vector column across all roles (member, BCN, Admin)', async () => {
     const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
 
     const memberPublishedWs = makePublishedWorkspace();
@@ -377,8 +380,9 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: activeMember });
     mocks.getWorkspace.mockResolvedValue(memberPublishedWs);
 
-    const memberHtml = renderToStaticMarkup(await LogoContestPage());
-    expect(memberHtml).toContain('Biểu tượng Mạng Nơ-ron Xanh');
+    const memberHtml = renderToStaticMarkup(await LogoContestPage({}));
+    expect(memberHtml).toContain('Trần Minh Khôi');
+    expect(memberHtml).not.toContain('Biểu tượng Mạng Nơ-ron Xanh');
     expect(memberHtml).not.toContain('/api/events/logo-contest/submissions/');
 
     const bcnMember: CoreMemberSession = {
@@ -390,28 +394,39 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     };
     const bcnPublishedWs = makePublishedWorkspace();
     bcnPublishedWs.viewer.role = 'bcn';
-    bcnPublishedWs.viewer.canOperate = true;
+    bcnPublishedWs.viewer.canOperate = false;
     bcnPublishedWs.gallerySubmissions[0].hasSvg = true;
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: bcnMember });
     mocks.getWorkspace.mockResolvedValue(bcnPublishedWs);
 
-    const bcnHtml = renderToStaticMarkup(await LogoContestPage());
-    expect(bcnHtml).toContain('href="/api/events/logo-contest/submissions/sub-win-1/svg"');
-    expect(bcnHtml).toContain('Tải tệp vector (.svg)');
-    expect(bcnHtml).toContain('download=""');
+    const bcnHtml = renderToStaticMarkup(await LogoContestPage({}));
+    expect(bcnHtml).not.toContain('/api/events/logo-contest/submissions/');
+
+    const adminPublishedWs = makePublishedWorkspace();
+    adminPublishedWs.viewer.role = 'admin';
+    adminPublishedWs.viewer.canOperate = true;
+    adminPublishedWs.gallerySubmissions[0].hasSvg = true;
+    mocks.resolveLogoContestViewer.mockResolvedValue({ admin: activeAdmin, member: null });
+    mocks.getWorkspace.mockResolvedValue(adminPublishedWs);
+
+    const adminHtml = renderToStaticMarkup(await LogoContestPage({}));
+    expect(adminHtml).not.toContain('/api/events/logo-contest/submissions/');
+    expect(adminHtml).not.toContain('Tải tệp vector (.svg)');
+    expect(adminHtml).not.toContain('>Vector<');
   });
 
-  it('renders interactive contest workspace for active members', async () => {
+  it('renders interactive contest workspace for active members without leaking titles or codes during voting', async () => {
     const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: activeMember });
     mocks.getWorkspace.mockResolvedValue(makeActiveMemberR1VotingWorkspace());
 
-    const element = await LogoContestPage();
+    const element = await LogoContestPage({});
     const html = renderToStaticMarkup(element);
 
     expect(html).toContain('Cuộc thi Thiết kế Logo CLB UET AI');
-    expect(html).toContain('Logo Đỉnh Cao');
-    expect(html).toContain('#07');
+    expect(html).toContain('https://cdn.example.com/sub-1.webp');
+    expect(html).not.toContain('Logo Đỉnh Cao');
+    expect(html).not.toContain('#07');
     expect(html).toContain('Đã chọn 1/3 phiếu');
     expect(html).toContain('Bài nộp của tôi');
     expect(html).not.toContain('Điều hành cuộc thi');
@@ -419,7 +434,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     expect(html).not.toContain('/api/events/logo-contest/submissions/');
   });
 
-  it('renders BCN R2 scoring view with attachment-only SVG download link and zero inline SVG rendering', async () => {
+  it('renders BCN R2 scoring view without Admin operation tabs or SVG download links and zero inline SVG rendering', async () => {
     const { default: LogoContestPage } = await import('@/app/events/logo-contest/page');
     const bcnMember: CoreMemberSession = {
       ...activeMember,
@@ -446,10 +461,11 @@ describe('/events/logo-contest layout and SSR page access control', () => {
         publishedAt: null,
         finalSnapshot: null,
       },
+      archivedSeasons: [],
       viewer: {
         role: 'bcn',
         canParticipate: true,
-        canOperate: true,
+        canOperate: false,
         canVoteR1: false,
         r1VoteLimit: 5,
         r1VotesUsed: 0,
@@ -481,32 +497,19 @@ describe('/events/logo-contest layout and SSR page access control', () => {
           createdAt: '2026-05-10T00:00:00.000Z',
         },
       ],
-      ops: {
-        pendingScreeningCount: 2,
-        approvedCount: 8,
-        screeningQueue: [],
-        tiebreakCutoffRemainingSlots: 0,
-        r2Progress: {
-          totalMemberVoters: 14,
-          completedBcnJudges: 2,
-          totalActiveBcnJudges: 4,
-        },
-        r2LockedStandings: [],
-        auditLogs: [],
-      },
+      ops: null,
     };
 
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: bcnMember });
     mocks.getWorkspace.mockResolvedValue(r2BcnWorkspace);
 
-    const element = await LogoContestPage();
+    const element = await LogoContestPage({});
     const html = renderToStaticMarkup(element);
 
     expect(html).toContain('BCN chấm điểm chuyên môn thay vì bỏ phiếu Vòng 2');
-    expect(html).toContain('Duyệt sơ loại');
-    expect(html).toContain('Điều hành cuộc thi');
-    expect(html).toContain('href="/api/events/logo-contest/submissions/sub-final-1/svg"');
-    expect(html).toContain('download=""');
+    expect(html).not.toContain('Duyệt sơ loại');
+    expect(html).not.toContain('Điều hành cuộc thi');
+    expect(html).not.toContain('/api/events/logo-contest/submissions/');
     expect(html).toContain('src="https://cdn.example.com/sub-final-1.webp"');
     expect(html).not.toMatch(/<img[^>]*\.svg/i);
     expect(html).not.toMatch(/<iframe/i);
@@ -533,6 +536,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
         publishedAt: null,
         finalSnapshot: null,
       },
+      archivedSeasons: [],
       viewer: {
         role: 'member',
         canParticipate: true,
@@ -552,7 +556,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     mocks.resolveLogoContestViewer.mockResolvedValue({ admin: null, member: activeMember });
     mocks.getWorkspace.mockResolvedValue(r1VotingWorkspace);
 
-    const r1Html = renderToStaticMarkup(await LogoContestPage());
+    const r1Html = renderToStaticMarkup(await LogoContestPage({}));
     expect(r1Html).toContain('Top 5 phương án');
     expect(r1Html).toContain('Top 8 phương án');
 
@@ -563,6 +567,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
         phase: 'r2_voting',
         finalistQuota: 5,
       },
+      archivedSeasons: [],
       viewer: {
         role: 'member',
         canParticipate: true,
@@ -577,7 +582,7 @@ describe('/events/logo-contest layout and SSR page access control', () => {
     };
 
     mocks.getWorkspace.mockResolvedValue(r2MemberWorkspace);
-    const r2Html = renderToStaticMarkup(await LogoContestPage());
+    const r2Html = renderToStaticMarkup(await LogoContestPage({}));
     expect(r2Html).toContain('Thang tối đa 10.00 điểm');
     expect(r2Html).toContain('0.7 × Điểm Vote + 0.3 × Điểm BCN');
     expect(r2Html).toContain('Tie-break 24 giờ');

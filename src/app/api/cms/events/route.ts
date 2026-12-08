@@ -1,30 +1,14 @@
 import { NextResponse } from 'next/server';
-import { AuthError, requireEditorOrAdmin } from '@/modules/auth/guards';
 import {
-  EventConflictError,
-  EventValidationError,
-  listEventsForCms,
-  upsertEvent,
-} from '@/modules/events/repository';
+  handleCmsRouteError,
+  parseCmsJsonBody,
+  parseCmsPayload,
+} from '@/lib/cms/route-helpers';
+import { requireEditorOrAdmin } from '@/modules/auth/guards';
+import { listEventsForCms, upsertEvent } from '@/modules/events/repository';
 import { eventUpsertSchema } from '@/modules/events/schemas';
 import { buildEventCreatedNotification } from '@/modules/notifications/copy';
 import { safeEmitNotification } from '@/modules/notifications/service';
-
-function handleCmsError(error: unknown, fallbackMessage: string): NextResponse {
-  if (error instanceof AuthError) {
-    return NextResponse.json(
-      { ok: false, error: error.message, code: error.code },
-      { status: error.status },
-    );
-  }
-  if (error instanceof EventValidationError) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-  }
-  if (error instanceof EventConflictError) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
-  }
-  return NextResponse.json({ ok: false, error: fallbackMessage }, { status: 500 });
-}
 
 /**
  * Lists all events (including drafts and click counts) for CMS editors and admins.
@@ -38,7 +22,7 @@ export async function GET(): Promise<NextResponse> {
       { status: 200, headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {
-    return handleCmsError(error, 'Lỗi hệ thống khi tải danh sách sự kiện CMS');
+    return handleCmsRouteError(error, 'Lỗi hệ thống khi tải danh sách sự kiện CMS');
   }
 }
 
@@ -48,32 +32,23 @@ export async function GET(): Promise<NextResponse> {
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const actor = await requireEditorOrAdmin();
-
-    let rawBody: unknown;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return NextResponse.json(
-        { ok: false, error: 'Dữ liệu JSON không hợp lệ' },
-        { status: 400 },
-      );
+    const jsonResult = await parseCmsJsonBody(request);
+    if (!jsonResult.ok) {
+      return jsonResult.response;
     }
 
-    const parsed = eventUpsertSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: parsed.error.issues[0]?.message ?? 'Dữ liệu sự kiện không hợp lệ',
-          issues: parsed.error.issues,
-        },
-        { status: 400 },
-      );
+    const parsed = parseCmsPayload(
+      eventUpsertSchema,
+      jsonResult.data,
+      'Dữ liệu sự kiện không hợp lệ',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const event = await upsertEvent(parsed.data, actor);
     if (event.lifecycleStatus !== 'draft') {
-      void safeEmitNotification(
+      await safeEmitNotification(
         buildEventCreatedNotification({
           id: event.id,
           slug: event.slug,
@@ -84,6 +59,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     return NextResponse.json({ ok: true, event }, { status: 201 });
   } catch (error) {
-    return handleCmsError(error, 'Lỗi hệ thống khi tạo sự kiện');
+    return handleCmsRouteError(error, 'Lỗi hệ thống khi tạo sự kiện');
   }
 }

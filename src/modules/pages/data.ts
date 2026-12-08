@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { cachedServerRead } from '@/lib/cache/public-cache';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { getCoreAdminSession, type CoreAdminSession } from '@/modules/admin-auth/session';
+import { resolveSafeAdminGateSegment } from '@/modules/admin-portal/gate';
 import { getCoreMemberSession } from '@/modules/auth/member-session';
 import type { CoreMemberSession } from '@/modules/auth/types';
 import {
@@ -23,6 +24,10 @@ import type { EventDetailDto, EventSummaryDto } from '@/modules/events/types';
  */
 export const safeGetCoreMemberSession = cache(async (): Promise<CoreMemberSession | null> => {
   try {
+    const admin = await safeGetCoreAdminSession();
+    if (admin) {
+      return null;
+    }
     return await getCoreMemberSession();
   } catch {
     return null;
@@ -39,6 +44,87 @@ export const safeGetCoreAdminSession = cache(async (): Promise<CoreAdminSession 
     return null;
   }
 });
+
+export type SiteHeaderAdminContext = {
+  username: string;
+  isRoot: boolean;
+  dashboardHref: string;
+};
+
+/**
+ * Resolves verified Hidden Admin Gate header display info (including the hidden gate
+ * dashboard URL strictly for authenticated admins). Returns `null` for non-admin visitors.
+ */
+export const safeGetSiteHeaderAdminContext = cache(
+  async (): Promise<SiteHeaderAdminContext | null> => {
+    const admin = await safeGetCoreAdminSession();
+    if (!admin) {
+      return null;
+    }
+    return {
+      username: admin.username,
+      isRoot: admin.isRoot,
+      dashboardHref: `/${resolveSafeAdminGateSegment()}/dashboard`,
+    };
+  },
+);
+
+export type ClubMemberPickOption = {
+  id: string;
+  fullName: string;
+  department: string | null;
+  positionLabel: string | null;
+  cohortClassMajor: string | null;
+  school: string | null;
+  bio: string | null;
+  isBcn: boolean;
+};
+
+/**
+ * Lists active club members (email-free) for CMS quick selection when linking
+ * org-chart highlights or avatars without duplicating member records manually.
+ */
+export async function safeListActiveClubMemberSummaries(): Promise<ClubMemberPickOption[]> {
+  try {
+    const supabase = createSupabaseAdminClient();
+    const rows: Array<Record<string, unknown>> = [];
+    const PAGE_SIZE = 1000;
+
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from('members')
+        .select('id, full_name, department, position_label, cohort_class_major, school, bio, is_bcn')
+        .eq('status', 'active')
+        .order('full_name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error || !Array.isArray(data)) {
+        return [];
+      }
+      rows.push(...(data as Array<Record<string, unknown>>));
+      if (data.length < PAGE_SIZE) {
+        break;
+      }
+    }
+
+    return rows
+      .map((row) => ({
+        id: String(row.id),
+        fullName: typeof row.full_name === 'string' ? row.full_name.trim() : '',
+        department: typeof row.department === 'string' ? row.department : null,
+        positionLabel: typeof row.position_label === 'string' ? row.position_label : null,
+        cohortClassMajor:
+          typeof row.cohort_class_major === 'string' ? row.cohort_class_major : null,
+        school: typeof row.school === 'string' ? row.school : null,
+        bio: typeof row.bio === 'string' ? row.bio : null,
+        isBcn: Boolean(row.is_bcn),
+      }))
+      .filter((item) => item.fullName.length > 0);
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Loads the internal club member directory strictly for authenticated viewers
@@ -62,23 +148,40 @@ export async function safeListInternalClubDirectory(
           (async (): Promise<WhitelistDirectorySourceRow[]> => {
             try {
               const supabase = createSupabaseAdminClient();
-              const { data, error } = await supabase
-                .from('members')
-                .select('id, full_name, is_bcn, position_label, department, generation')
-                .eq('status', 'active')
-                .order('full_name', { ascending: true });
+              const rows: Array<Record<string, unknown>> = [];
+              const PAGE_SIZE = 1000;
 
-              if (error || !Array.isArray(data)) {
-                return [];
+              for (let from = 0; ; from += PAGE_SIZE) {
+                const { data, error } = await supabase
+                  .from('members')
+                  .select(
+                    'id, full_name, is_bcn, position_label, department, generation, cohort_class_major, school, bio',
+                  )
+                  .eq('status', 'active')
+                  .order('full_name', { ascending: true })
+                  .order('id', { ascending: true })
+                  .range(from, from + PAGE_SIZE - 1);
+
+                if (error || !Array.isArray(data)) {
+                  return [];
+                }
+                rows.push(...(data as Array<Record<string, unknown>>));
+                if (data.length < PAGE_SIZE) {
+                  break;
+                }
               }
 
-              return data.map((row) => ({
+              return rows.map((row) => ({
                 id: String(row.id),
                 fullName: typeof row.full_name === 'string' ? row.full_name : '',
                 isBcn: Boolean(row.is_bcn),
                 positionLabel: typeof row.position_label === 'string' ? row.position_label : null,
                 department: typeof row.department === 'string' ? row.department : null,
                 generation: typeof row.generation === 'string' ? row.generation : null,
+                cohortClassMajor:
+                  typeof row.cohort_class_major === 'string' ? row.cohort_class_major : null,
+                school: typeof row.school === 'string' ? row.school : null,
+                bio: typeof row.bio === 'string' ? row.bio : null,
               }));
             } catch {
               return [];

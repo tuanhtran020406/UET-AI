@@ -29,4 +29,38 @@ describe('0001_core_schema.sql invariants', () => {
     expect(sql).toContain("'public-media'");
     expect(sql).toContain("'internal-media'");
   });
+
+  it('adds member onboarding columns in 0004_member_onboarding.sql', () => {
+    const onboardingSql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase/migrations/0004_member_onboarding.sql'),
+      'utf8',
+    );
+    expect(onboardingSql).toContain('cohort_class_major');
+    expect(onboardingSql).toContain('bio');
+    expect(onboardingSql).toContain('profile_completed_at');
+  });
+
+  it('adds school, position_override, and profile review columns in 0005_member_sheet_and_approval.sql', () => {
+    const approvalSql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase/migrations/0005_member_sheet_and_approval.sql'),
+      'utf8',
+    );
+    expect(approvalSql).toContain('school');
+    expect(approvalSql).toContain('position_override');
+    expect(approvalSql).toContain('pending_profile_json');
+    expect(approvalSql).toContain('profile_review_status');
+    expect(approvalSql).toContain('profile_review_note');
+  });
+
+  it('updates logo contest prize copy in 0002_logo_contest.sql without 0006 file', () => {
+    expect(
+      fs.existsSync(path.join(process.cwd(), 'supabase/migrations/0006_logo_contest_prize_update.sql')),
+    ).toBe(false);
+    const logoSql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase/migrations/0002_logo_contest.sql'),
+      'utf8',
+    );
+    expect(logoSql).toContain('Logo chính thức CLB UET AI, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác');
+    expect(logoSql.toLowerCase()).toContain('on conflict (slug) do update');
+  });
 });

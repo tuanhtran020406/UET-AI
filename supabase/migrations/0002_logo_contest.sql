@@ -8,7 +8,7 @@ create table if not exists public.logo_contest_contests (
   title text not null,
   description text not null default '',
   core_event_slug text,
-  prize_summary text not null default 'Logo chính thức CLB UET AI, 100.000đ và Giấy chứng nhận',
+  prize_summary text not null default 'Logo chính thức CLB UET AI, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác',
   phase text not null default 'draft' check (
     phase in (
       'draft',
@@ -34,6 +34,7 @@ create table if not exists public.logo_contest_contests (
   updated_at timestamptz not null default now()
 );
 
+drop trigger if exists trg_logo_contest_contests_updated_at on public.logo_contest_contests;
 create trigger trg_logo_contest_contests_updated_at
 before update on public.logo_contest_contests
 for each row execute function public.set_updated_at();
@@ -93,6 +94,7 @@ create unique index if not exists idx_logo_contest_submissions_anon_code
   on public.logo_contest_submissions (contest_id, anonymous_code)
   where anonymous_code is not null;
 
+drop trigger if exists trg_logo_contest_submissions_updated_at on public.logo_contest_submissions;
 create trigger trg_logo_contest_submissions_updated_at
 before update on public.logo_contest_submissions
 for each row execute function public.set_updated_at();
@@ -146,6 +148,7 @@ create table if not exists public.logo_contest_bcn_scores (
   unique (contest_id, submission_id, judge_member_id)
 );
 
+drop trigger if exists trg_logo_contest_bcn_scores_updated_at on public.logo_contest_bcn_scores;
 create trigger trg_logo_contest_bcn_scores_updated_at
 before update on public.logo_contest_bcn_scores
 for each row execute function public.set_updated_at();
@@ -176,6 +179,7 @@ alter table public.logo_contest_audit_logs enable row level security;
 -- to enforce strict backend anonymity and self-conflict guards.
 -- ============================================================================
 
+drop policy if exists "logo_contest_contests_deny_all" on public.logo_contest_contests;
 create policy "logo_contest_contests_deny_all"
   on public.logo_contest_contests
   for all
@@ -183,6 +187,7 @@ create policy "logo_contest_contests_deny_all"
   using (false)
   with check (false);
 
+drop policy if exists "logo_contest_submissions_deny_all" on public.logo_contest_submissions;
 create policy "logo_contest_submissions_deny_all"
   on public.logo_contest_submissions
   for all
@@ -190,6 +195,7 @@ create policy "logo_contest_submissions_deny_all"
   using (false)
   with check (false);
 
+drop policy if exists "logo_contest_votes_deny_all" on public.logo_contest_votes;
 create policy "logo_contest_votes_deny_all"
   on public.logo_contest_votes
   for all
@@ -197,6 +203,7 @@ create policy "logo_contest_votes_deny_all"
   using (false)
   with check (false);
 
+drop policy if exists "logo_contest_bcn_scores_deny_all" on public.logo_contest_bcn_scores;
 create policy "logo_contest_bcn_scores_deny_all"
   on public.logo_contest_bcn_scores
   for all
@@ -204,6 +211,7 @@ create policy "logo_contest_bcn_scores_deny_all"
   using (false)
   with check (false);
 
+drop policy if exists "logo_contest_audit_logs_deny_all" on public.logo_contest_audit_logs;
 create policy "logo_contest_audit_logs_deny_all"
   on public.logo_contest_audit_logs
   for all
@@ -231,12 +239,20 @@ to service_role;
 -- Idempotent Default Contest Seed
 -- ============================================================================
 
+alter table public.logo_contest_contests
+  alter column prize_summary set default 'Logo chính thức CLB UET AI, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác';
+
 insert into public.logo_contest_contests (slug, title, description, prize_summary, phase)
 values (
   'logo-contest',
   'Cuộc thi Thiết kế Logo CLB UET AI',
   'Cuộc thi thiết kế bộ nhận diện logo chính thức cho Câu lạc bộ Trí tuệ Nhân tạo UET AI.',
-  'Logo chính thức CLB UET AI, 100.000đ và Giấy chứng nhận',
+  'Logo chính thức CLB UET AI, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác',
   'draft'
 )
-on conflict (slug) do nothing;
+on conflict (slug) do update
+  set prize_summary = excluded.prize_summary
+  where public.logo_contest_contests.prize_summary in (
+    'Logo chính thức CLB UET AI, 100.000đ và Giấy chứng nhận',
+    'Logo chính thức, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác'
+  );

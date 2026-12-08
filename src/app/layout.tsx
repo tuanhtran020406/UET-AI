@@ -1,19 +1,21 @@
 import type { Metadata } from 'next';
-import { Be_Vietnam_Pro, Inter } from 'next/font/google';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin', 'vietnamese'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-plus-jakarta-sans',
   display: 'swap',
 });
 
-const beVietnamPro = Be_Vietnam_Pro({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin', 'vietnamese'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-be-vietnam-pro',
+  variable: '--font-jetbrains-mono',
   display: 'swap',
 });
+
+const THEME_INIT_SCRIPT = `(function(){try{var k='uet-ai-theme';var s=localStorage.getItem(k);var t=(s==='light'||s==='dark')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;}catch(e){}})();`;
 
 function resolveMetadataBase(): URL {
   const rawUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
@@ -59,8 +61,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" className={`${inter.variable} ${beVietnamPro.variable}`}>
-      <body className="min-h-screen bg-[#FFFFFF] text-[#1E293B] antialiased selection:bg-[#E0F2FE] selection:text-[#0369A1]">
+    <html
+      lang="vi"
+      suppressHydrationWarning
+      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] antialiased">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-[6px] focus:bg-[var(--brand-primary)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-[var(--brand-on-primary)] focus:shadow-[var(--shadow-popover)]"
+        >
+          Bỏ qua đến nội dung chính
+        </a>
         {children}
       </body>
     </html>

@@ -1,5 +1,7 @@
+import Link from 'next/link';
 import { Mail, MapPin } from 'lucide-react';
 import { ClubLogo } from '@/components/brand/ClubLogo';
+import { sanitizeExternalHttpUrl } from '@/modules/pages/view-helpers';
 
 export type SiteFooterSettings = {
   tagline?: string | null;
@@ -16,19 +18,13 @@ type SiteFooterProps = {
   settings: SiteFooterSettings;
 };
 
-function sanitizeExternalHttpUrl(rawUrl: string | null | undefined): string | null {
-  const trimmed = rawUrl?.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+const FOOTER_NAV_LINKS = [
+  { href: '/', label: 'Trang chủ' },
+  { href: '/gioi-thieu', label: 'Giới thiệu' },
+  { href: '/su-kien', label: 'Sự kiện' },
+  { href: '/du-an', label: 'Dự án' },
+  { href: '/doi-tac', label: 'Đối tác' },
+] as const;
 
 function normalizeEmail(rawEmail: string | null | undefined): string | null {
   const trimmed = rawEmail?.trim();
@@ -37,8 +33,8 @@ function normalizeEmail(rawEmail: string | null | undefined): string | null {
 }
 
 /**
- * Shared public footer displaying UET AI tagline, governing unit,
- * contact email, and non-empty social channels.
+ * Shared editorial footer displaying UET AI tagline, governing unit,
+ * quick internal navigation links, contact info, and social channels.
  */
 export function SiteFooter({ settings }: SiteFooterProps) {
   const tagline =
@@ -54,40 +50,67 @@ export function SiteFooter({ settings }: SiteFooterProps) {
     { label: 'YouTube', href: sanitizeExternalHttpUrl(settings.youtubeUrl) },
   ].filter((item): item is { label: string; href: string } => item.href !== null);
 
+  const visibleColumnsCount =
+    2 + (contactEmail || addressText ? 1 : 0) + (socialLinks.length > 0 ? 1 : 0);
+  const desktopGridClass =
+    visibleColumnsCount >= 4
+      ? 'lg:grid-cols-4'
+      : visibleColumnsCount === 3
+        ? 'lg:grid-cols-3'
+        : 'lg:grid-cols-2';
+
   return (
-    <footer className="border-t border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]">
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+    <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+        <div className={`grid grid-cols-1 gap-8 sm:grid-cols-2 ${desktopGridClass}`}>
           <div className="space-y-3">
             <ClubLogo />
-            <p className="text-sm leading-relaxed text-[#475569]">{tagline}</p>
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">{tagline}</p>
             {governingUnit ? (
-              <p className="text-xs leading-relaxed text-[#475569]">
-                <span className="font-semibold text-[#1E293B]">Đơn vị chủ quản:</span>{' '}
+              <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                <span className="font-semibold text-[var(--ink-primary)]">Đơn vị chủ quản:</span>{' '}
                 {governingUnit}
               </p>
             ) : null}
           </div>
 
+          <div className="space-y-2.5 text-sm">
+            <h2 className="text-xs font-semibold tracking-wider text-[var(--ink-primary)] uppercase">
+              Khám phá
+            </h2>
+            <ul className="space-y-0.5">
+              {FOOTER_NAV_LINKS.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="inline-flex min-h-[44px] items-center text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--brand-teal)]"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           {contactEmail || addressText ? (
             <div className="space-y-2.5 text-sm">
-              <h2 className="text-xs font-semibold tracking-wider text-[#1E293B] uppercase">
+              <h2 className="text-xs font-semibold tracking-wider text-[var(--ink-primary)] uppercase">
                 Liên hệ
               </h2>
               {contactEmail ? (
                 <p>
                   <a
                     href={`mailto:${contactEmail}`}
-                    className="inline-flex min-h-[44px] items-center gap-2 text-sm text-[#475569] transition-colors hover:text-[var(--brand-primary)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--brand-teal)]"
                   >
-                    <Mail className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
-                    <span>{contactEmail}</span>
+                    <Mail className="h-4 w-4 shrink-0 text-[var(--brand-teal)]" aria-hidden="true" />
+                    <span className="min-w-0 break-all">{contactEmail}</span>
                   </a>
                 </p>
               ) : null}
               {addressText ? (
-                <p className="flex items-start gap-2 text-sm leading-relaxed text-[#475569]">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
+                <p className="flex items-start gap-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-teal)]" aria-hidden="true" />
                   <span>{addressText}</span>
                 </p>
               ) : null}
@@ -96,7 +119,7 @@ export function SiteFooter({ settings }: SiteFooterProps) {
 
           {socialLinks.length > 0 ? (
             <div className="space-y-2.5 text-sm">
-              <h2 className="text-xs font-semibold tracking-wider text-[#1E293B] uppercase">
+              <h2 className="text-xs font-semibold tracking-wider text-[var(--ink-primary)] uppercase">
                 Kênh cộng đồng
               </h2>
               <ul className="flex flex-wrap gap-2">
@@ -106,7 +129,7 @@ export function SiteFooter({ settings }: SiteFooterProps) {
                       href={link.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-3.5 text-sm font-medium text-[#1E293B] transition-colors hover:border-sky-200 hover:text-[var(--brand-primary)]"
+                      className="inline-flex min-h-[44px] items-center rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--brand-teal)]"
                     >
                       {link.label}
                     </a>
@@ -117,7 +140,7 @@ export function SiteFooter({ settings }: SiteFooterProps) {
           ) : null}
         </div>
 
-        <div className="mt-8 border-t border-[#E2E8F0] pt-6 text-xs text-[#475569]">
+        <div className="mt-8 border-t border-[var(--border-hairline)] pt-6 text-xs text-[var(--ink-secondary)]">
           © {new Date().getFullYear()} UET AI — Câu lạc bộ Trí tuệ Nhân tạo, Trường Đại học Công nghệ - ĐHQGHN.
         </div>
       </div>

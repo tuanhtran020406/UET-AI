@@ -48,7 +48,7 @@ export function GoogleLoginButton({ nextPath }: GoogleLoginButtonProps) {
         type="button"
         onClick={handleGoogleLogin}
         disabled={isLoading}
-        className="inline-flex min-h-[48px] w-full items-center justify-center gap-3 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[var(--brand-primary-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-3 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)] disabled:cursor-not-allowed disabled:opacity-60"
       >
         <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -62,7 +62,7 @@ export function GoogleLoginButton({ nextPath }: GoogleLoginButtonProps) {
       {errorMessage ? (
         <p
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="rounded-[8px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-4 py-3 text-sm text-[var(--status-danger)]"
         >
           {errorMessage}
         </p>

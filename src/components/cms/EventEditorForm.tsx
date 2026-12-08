@@ -1,151 +1,33 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Calendar,
-  Download,
-  ExternalLink,
-  Plus,
-  QrCode,
-  Save,
-  Trash2,
-} from 'lucide-react';
+import { Download, Plus, QrCode, Save, Trash2 } from 'lucide-react';
 import { ImageUploader } from '@/components/cms/ImageUploader';
 import {
   cmsInputClass,
   cmsTextareaClass,
   fromDatetimeLocalValue,
-  toDatetimeLocalValue,
   toSlug,
 } from '@/components/cms/cms-utils';
 import type {
   EventFormat,
   EventLifecycleStatus,
   EventRecord,
-  EventResourceType,
-  EventSpeaker,
-  EventTimelineItem,
   EventVisibility,
 } from '@/modules/events/types';
-
-type EditableResource = {
-  id?: string;
-  title: string;
-  resourceType: EventResourceType;
-  url: string;
-  visibility: EventVisibility;
-  sortOrder: number;
-};
-
-type EventDraft = {
-  id?: string;
-  title: string;
-  slug: string;
-  summary: string;
-  contentMd: string;
-  coverImageUrl: string | null;
-  visibility: EventVisibility;
-  lifecycleStatus: EventLifecycleStatus;
-  eventType: string;
-  tagsText: string;
-  startAt: string;
-  endAt: string;
-  format: EventFormat;
-  location: string;
-  registrationUrl: string;
-  registrationClicks: number;
-  speakers: EventSpeaker[];
-  timeline: EventTimelineItem[];
-  recapMd: string;
-  recapGallery: string[];
-  isFeatured: boolean;
-  resources: EditableResource[];
-};
-
-function createEmptyEventDraft(): EventDraft {
-  return {
-    title: '',
-    slug: '',
-    summary: '',
-    contentMd: '',
-    coverImageUrl: null,
-    visibility: 'public',
-    lifecycleStatus: 'draft',
-    eventType: 'workshop',
-    tagsText: '',
-    startAt: '',
-    endAt: '',
-    format: 'offline',
-    location: '',
-    registrationUrl: '',
-    registrationClicks: 0,
-    speakers: [],
-    timeline: [],
-    recapMd: '',
-    recapGallery: [],
-    isFeatured: false,
-    resources: [],
-  };
-}
-
-function eventRecordToDraft(event: EventRecord): EventDraft {
-  return {
-    id: event.id,
-    title: event.title,
-    slug: event.slug,
-    summary: event.summary,
-    contentMd: event.contentMd,
-    coverImageUrl: event.coverImageUrl,
-    visibility: event.visibility,
-    lifecycleStatus: event.lifecycleStatus,
-    eventType: event.eventType,
-    tagsText: event.tags.join(', '),
-    startAt: toDatetimeLocalValue(event.startAt),
-    endAt: toDatetimeLocalValue(event.endAt),
-    format: event.format,
-    location: event.location ?? '',
-    registrationUrl: event.registrationUrl ?? '',
-    registrationClicks: event.registrationClicks,
-    speakers: event.speakers.map((s) => ({
-      name: s.name,
-      role: s.role ?? '',
-      organization: s.organization ?? '',
-      bio: s.bio ?? '',
-      avatarUrl: s.avatarUrl ?? null,
-    })),
-    timeline: event.timeline.map((t) => ({
-      time: t.time,
-      title: t.title,
-      description: t.description ?? '',
-    })),
-    recapMd: event.recapMd ?? '',
-    recapGallery: [...event.recapGallery],
-    isFeatured: event.isFeatured,
-    resources: (event.resources ?? []).map((r, idx) => ({
-      id: r.id,
-      title: r.title,
-      resourceType: r.resourceType,
-      url: r.url,
-      visibility: r.visibility,
-      sortOrder: r.sortOrder ?? idx,
-    })),
-  };
-}
+import { EventResourcesRecapSection } from './EventResourcesRecapSection';
+import { EventSpeakersTimelineSection } from './EventSpeakersTimelineSection';
+import {
+  LIFECYCLE_LABELS,
+  VISIBILITY_LABELS,
+  createEmptyEventDraft,
+  eventRecordToDraft,
+  type EventDraft,
+} from './event-draft';
 
 type EventEditorFormProps = {
   initialEvents: EventRecord[];
   initialHydratedEventId?: string | null;
-};
-
-const VISIBILITY_LABELS: Record<EventVisibility, string> = {
-  public: 'Công khai',
-  internal: 'Nội bộ',
-};
-
-const LIFECYCLE_LABELS: Record<EventLifecycleStatus, string> = {
-  draft: 'Nháp',
-  open: 'Đang mở',
-  ended: 'Đã kết thúc',
 };
 
 /**
@@ -391,15 +273,15 @@ export function EventEditorForm({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Event List Sidebar */}
       <section className="space-y-4 lg:col-span-4">
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#1E293B]">
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">
               Danh sách sự kiện ({events.length})
             </h2>
             <button
               type="button"
               onClick={startNewEvent}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Tạo mới</span>
@@ -425,29 +307,29 @@ export function EventEditorForm({
                   onClick={() => selectEvent(event)}
                   className={`w-full rounded-xl border p-3 text-left transition-colors ${
                     selected
-                      ? 'border-[#0284C7] bg-[#E0F2FE]/50'
-                      : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-sky-300'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-primary-soft)]/50'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--brand-primary)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="line-clamp-2 text-sm font-semibold text-[#1E293B]">
+                    <span className="line-clamp-2 text-sm font-semibold text-[var(--ink-primary)]">
                       {event.title}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="rounded-full bg-white px-2 py-0.5 font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
+                    <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)]">
                       {VISIBILITY_LABELS[event.visibility]}
                     </span>
-                    <span className="rounded-full bg-white px-2 py-0.5 font-medium text-[#0369A1] ring-1 ring-[#E2E8F0]">
+                    <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--brand-primary-ink)] ring-1 ring-[var(--border-hairline)]">
                       {LIFECYCLE_LABELS[event.lifecycleStatus]}
                     </span>
-                    <span className="text-[#475569]">· {event.registrationClicks} lượt QR</span>
+                    <span className="text-[var(--ink-secondary)]">· {event.registrationClicks} lượt QR</span>
                   </div>
                 </button>
               );
             })}
             {filteredEvents.length === 0 ? (
-              <p className="py-4 text-center text-sm text-[#475569]">
+              <p className="py-4 text-center text-sm text-[var(--ink-secondary)]">
                 Không tìm thấy sự kiện phù hợp.
               </p>
             ) : null}
@@ -459,14 +341,14 @@ export function EventEditorForm({
       <section className="lg:col-span-8">
         <form
           onSubmit={handleSubmit}
-          className="space-y-6 rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6"
+          className="space-y-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
             <div>
-              <h2 className="text-lg font-bold text-[#1E293B]">
+              <h2 className="text-lg font-bold text-[var(--ink-primary)]">
                 {draft.id ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
               </h2>
-              <p className="text-xs text-[#475569]">
+              <p className="text-xs text-[var(--ink-secondary)]">
                 Hỗ trợ Markdown + LaTeX ($...$), Dynamic QR và phân tách ảnh Public/Internal.
               </p>
             </div>
@@ -475,7 +357,7 @@ export function EventEditorForm({
                 type="button"
                 onClick={handleDelete}
                 disabled={isDeleting}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--status-danger)]/30 bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 <span>{isDeleting ? 'Đang xóa...' : 'Xóa sự kiện'}</span>
@@ -484,7 +366,7 @@ export function EventEditorForm({
           </div>
 
           {isHydrating ? (
-            <div className="rounded-xl border border-sky-200 bg-[#E0F2FE]/60 px-4 py-3 text-sm font-medium text-[#0369A1]">
+            <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--brand-primary-soft)]/60 px-4 py-3 text-sm font-medium text-[var(--brand-primary-ink)]">
               Đang tải chi tiết sự kiện &amp; tài nguyên Drive...
             </div>
           ) : null}
@@ -492,13 +374,13 @@ export function EventEditorForm({
           {hydrateError && draft.id ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-4 py-3 text-sm font-medium text-[var(--status-danger)]"
             >
               <span>{hydrateError}</span>
               <button
                 type="button"
                 onClick={() => void hydrateEventDetail(draft.id!)}
-                className="min-h-[36px] rounded-lg border border-red-300 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+                className="min-h-[36px] rounded-lg border border-red-300 bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--status-danger)] hover:bg-red-100"
               >
                 Thử tải lại
               </button>
@@ -510,8 +392,8 @@ export function EventEditorForm({
               role="alert"
               className={`rounded-xl border px-4 py-3 text-sm font-medium ${
                 feedback.type === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-red-200 bg-red-50 text-red-700'
+                  ? 'border-[var(--status-success)]/30 bg-[var(--status-success-soft)] text-[var(--status-success)]'
+                  : 'border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] text-[var(--status-danger)]'
               }`}
             >
               {feedback.message}
@@ -521,7 +403,7 @@ export function EventEditorForm({
           {/* Core metadata */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Tiêu đề sự kiện *
               </label>
               <input
@@ -542,7 +424,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Slug URL *</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Slug URL *</label>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -555,7 +437,7 @@ export function EventEditorForm({
                 <button
                   type="button"
                   onClick={() => setDraft((prev) => ({ ...prev, slug: toSlug(prev.title) }))}
-                  className="min-h-[44px] shrink-0 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-semibold text-[#475569] hover:text-[#1E293B]"
+                  className="min-h-[44px] shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
                   Tạo slug
                 </button>
@@ -563,7 +445,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Loại sự kiện
               </label>
               <input
@@ -576,7 +458,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Chế độ hiển thị (Visibility)
               </label>
               <select
@@ -592,7 +474,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Trạng thái vòng đời
               </label>
               <select
@@ -612,7 +494,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Thời gian bắt đầu
               </label>
               <input
@@ -624,7 +506,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Thời gian kết thúc
               </label>
               <input
@@ -636,7 +518,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Hình thức</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Hình thức</label>
               <select
                 value={draft.format}
                 onChange={(e) =>
@@ -651,7 +533,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Địa điểm</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Địa điểm</label>
               <input
                 type="text"
                 value={draft.location}
@@ -662,7 +544,7 @@ export function EventEditorForm({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Link đăng ký đích (cho Dynamic QR `/dang-ky/[slug]`)
               </label>
               <input
@@ -675,7 +557,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Thẻ (phân tách bằng dấu phẩy)
               </label>
               <input
@@ -688,12 +570,12 @@ export function EventEditorForm({
             </div>
 
             <div className="flex items-end pb-2">
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[#1E293B]">
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[var(--ink-primary)]">
                 <input
                   type="checkbox"
                   checked={draft.isFeatured}
                   onChange={(e) => setDraft((prev) => ({ ...prev, isFeatured: e.target.checked }))}
-                  className="h-4 w-4 rounded border-[#CBD5E1] text-[#0284C7]"
+                  className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-teal)]"
                 />
                 <span>Đánh dấu sự kiện nổi bật trên Trang chủ</span>
               </label>
@@ -702,34 +584,34 @@ export function EventEditorForm({
 
           {/* Dynamic QR Panel */}
           {draft.id ? (
-            <div className="rounded-2xl border border-sky-200 bg-[#E0F2FE]/40 p-4">
+            <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--brand-primary-soft)]/40 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#0369A1]">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--brand-primary-ink)]">
                     <QrCode className="h-4 w-4" aria-hidden="true" />
                     <span>Dynamic QR & Theo dõi lượt quét</span>
                   </div>
-                  <p className="text-xs text-[#475569]">
+                  <p className="text-xs text-[var(--ink-secondary)]">
                     Đích QR cố định:{' '}
-                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[#1E293B]">
+                    <code className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[var(--ink-primary)]">
                       /dang-ky/{draft.slug}
                     </code>{' '}
                     · Tổng lượt nhấn/quét:{' '}
-                    <strong className="text-[#1E293B]">{draft.registrationClicks}</strong>
+                    <strong className="text-[var(--ink-primary)]">{draft.registrationClicks}</strong>
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={`/api/cms/events/${draft.id}/qr?format=png`}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#0284C7] bg-white px-3.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--brand-primary)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--brand-teal)] hover:bg-[var(--brand-primary-soft)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Tải QR PNG</span>
                   </a>
                   <a
                     href={`/api/cms/events/${draft.id}/qr?format=svg`}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 text-xs font-semibold text-white hover:bg-[#0369A1]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Tải QR SVG</span>
@@ -752,7 +634,7 @@ export function EventEditorForm({
           {/* Summary & Content Markdown */}
           <div className="space-y-4">
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Tóm tắt ngắn
               </label>
               <textarea
@@ -765,7 +647,7 @@ export function EventEditorForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Nội dung chi tiết (Markdown & LaTeX)
               </label>
               <textarea
@@ -778,380 +660,20 @@ export function EventEditorForm({
             </div>
           </div>
 
-          {/* Speakers */}
-          <div className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#1E293B]">Diễn giả ({draft.speakers.length})</h3>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    speakers: [
-                      ...prev.speakers,
-                      { name: '', role: '', organization: '', bio: '', avatarUrl: null },
-                    ],
-                  }))
-                }
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Thêm diễn giả</span>
-              </button>
-            </div>
+          <EventSpeakersTimelineSection draft={draft} setDraft={setDraft} />
 
-            {draft.speakers.map((speaker, idx) => (
-              <div
-                key={idx}
-                className="space-y-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#475569]">Diễn giả #{idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        speakers: prev.speakers.filter((_, i) => i !== idx),
-                      }))
-                    }
-                    className="text-xs font-medium text-red-600 hover:underline"
-                  >
-                    Xóa
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={speaker.name}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        speakers: prev.speakers.map((s, i) =>
-                          i === idx ? { ...s, name: e.target.value } : s,
-                        ),
-                      }))
-                    }
-                    placeholder="Họ tên *"
-                    className={cmsInputClass}
-                  />
-                  <input
-                    type="text"
-                    value={speaker.role ?? ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        speakers: prev.speakers.map((s, i) =>
-                          i === idx ? { ...s, role: e.target.value } : s,
-                        ),
-                      }))
-                    }
-                    placeholder="Chức danh"
-                    className={cmsInputClass}
-                  />
-                  <input
-                    type="text"
-                    value={speaker.organization ?? ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        speakers: prev.speakers.map((s, i) =>
-                          i === idx ? { ...s, organization: e.target.value } : s,
-                        ),
-                      }))
-                    }
-                    placeholder="Đơn vị / Công ty"
-                    className={cmsInputClass}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+          <EventResourcesRecapSection
+            draft={draft}
+            setDraft={setDraft}
+            pendingRecapImage={pendingRecapImage}
+            setPendingRecapImage={setPendingRecapImage}
+          />
 
-          {/* Timeline */}
-          <div className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E293B]">
-                <Calendar className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
-                <span>Lịch trình (Timeline) ({draft.timeline.length})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    timeline: [...prev.timeline, { time: '', title: '', description: '' }],
-                  }))
-                }
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Thêm mốc</span>
-              </button>
-            </div>
-
-            {draft.timeline.map((item, idx) => (
-              <div
-                key={idx}
-                className="space-y-2 rounded-xl border border-[#E2E8F0] bg-white p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#475569]">Mốc #{idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        timeline: prev.timeline.filter((_, i) => i !== idx),
-                      }))
-                    }
-                    className="text-xs font-medium text-red-600 hover:underline"
-                  >
-                    Xóa
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={item.time}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        timeline: prev.timeline.map((t, i) =>
-                          i === idx ? { ...t, time: e.target.value } : t,
-                        ),
-                      }))
-                    }
-                    placeholder="VD: 18:30 - 19:00"
-                    className={cmsInputClass}
-                  />
-                  <input
-                    type="text"
-                    value={item.title}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        timeline: prev.timeline.map((t, i) =>
-                          i === idx ? { ...t, title: e.target.value } : t,
-                        ),
-                      }))
-                    }
-                    placeholder="Nội dung chính *"
-                    className={`${cmsInputClass} sm:col-span-2`}
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={item.description ?? ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      timeline: prev.timeline.map((t, i) =>
-                        i === idx ? { ...t, description: e.target.value } : t,
-                      ),
-                    }))
-                  }
-                  placeholder="Mô tả thêm (tùy chọn)"
-                  className={cmsInputClass}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Recap Markdown & Gallery */}
-          <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <h3 className="text-sm font-bold text-[#1E293B]">Tổng kết sau sự kiện (Recap)</h3>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#475569]">
-                Nội dung Recap (Markdown)
-              </label>
-              <textarea
-                rows={4}
-                value={draft.recapMd}
-                onChange={(e) => setDraft((prev) => ({ ...prev, recapMd: e.target.value }))}
-                placeholder="Ghi chú tổng kết, điểm nhấn sau khi sự kiện kết thúc..."
-                className={cmsTextareaClass}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <ImageUploader
-                label="Thêm ảnh vào thư viện Recap"
-                folder="recaps"
-                visibility={draft.visibility}
-                value={pendingRecapImage}
-                onChange={(stored) => {
-                  if (stored) {
-                    setDraft((prev) => ({
-                      ...prev,
-                      recapGallery: [...prev.recapGallery, stored],
-                    }));
-                  }
-                  setPendingRecapImage(null);
-                }}
-              />
-
-              {draft.recapGallery.length > 0 ? (
-                <div className="space-y-1.5 pt-2">
-                  <p className="text-xs font-semibold text-[#475569]">
-                    Ảnh đã thêm ({draft.recapGallery.length}):
-                  </p>
-                  <ul className="space-y-1.5">
-                    {draft.recapGallery.map((imgRef, idx) => (
-                      <li
-                        key={`${imgRef}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                      >
-                        <span className="truncate font-mono text-[#1E293B]">{imgRef}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              recapGallery: prev.recapGallery.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="shrink-0 font-medium text-red-600 hover:underline"
-                        >
-                          Xóa
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Drive Resources */}
-          <div className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E293B]">
-                <ExternalLink className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
-                <span>Tài nguyên Google Drive / Liên kết ({draft.resources.length})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    resources: [
-                      ...prev.resources,
-                      {
-                        title: '',
-                        resourceType: 'slides',
-                        url: '',
-                        visibility: prev.visibility,
-                        sortOrder: prev.resources.length,
-                      },
-                    ],
-                  }))
-                }
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Thêm tài nguyên</span>
-              </button>
-            </div>
-
-            {draft.resources.map((res, idx) => (
-              <div
-                key={idx}
-                className="space-y-2.5 rounded-xl border border-[#E2E8F0] bg-white p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#475569]">Tài nguyên #{idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        resources: prev.resources.filter((_, i) => i !== idx),
-                      }))
-                    }
-                    className="text-xs font-medium text-red-600 hover:underline"
-                  >
-                    Xóa
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={res.title}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        resources: prev.resources.map((item, i) =>
-                          i === idx ? { ...item, title: e.target.value } : item,
-                        ),
-                      }))
-                    }
-                    placeholder="Tên tài liệu (VD: Slide bài giảng) *"
-                    className={cmsInputClass}
-                  />
-                  <input
-                    type="url"
-                    value={res.url}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        resources: prev.resources.map((item, i) =>
-                          i === idx ? { ...item, url: e.target.value } : item,
-                        ),
-                      }))
-                    }
-                    placeholder="https://drive.google.com/..."
-                    className={cmsInputClass}
-                  />
-                  <select
-                    value={res.resourceType}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        resources: prev.resources.map((item, i) =>
-                          i === idx
-                            ? { ...item, resourceType: e.target.value as EventResourceType }
-                            : item,
-                        ),
-                      }))
-                    }
-                    className={cmsInputClass}
-                  >
-                    <option value="slides">Slide</option>
-                    <option value="photos">Ảnh</option>
-                    <option value="video">Video</option>
-                    <option value="document">Tài liệu</option>
-                    <option value="dataset">Dataset</option>
-                    <option value="other">Khác</option>
-                  </select>
-                  <select
-                    value={res.visibility}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        resources: prev.resources.map((item, i) =>
-                          i === idx
-                            ? { ...item, visibility: e.target.value as EventVisibility }
-                            : item,
-                        ),
-                      }))
-                    }
-                    className={cmsInputClass}
-                  >
-                    <option value="public">Công khai (Public)</option>
-                    <option value="internal">Chỉ thành viên (Internal)</option>
-                  </select>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4">
+          <div className="flex items-center justify-end gap-3 border-t border-[var(--border-hairline)] pt-4">
             <button
               type="submit"
               disabled={isSaving || isExistingUnready}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0284C7] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
               <span>

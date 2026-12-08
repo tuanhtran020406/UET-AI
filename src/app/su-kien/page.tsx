@@ -1,15 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, Calendar, Clock, Search, Trophy, X } from 'lucide-react';
+import { ArrowRight, Clock, Search, Trophy, X } from 'lucide-react';
 import { EventCard } from '@/components/events/EventCard';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { getClubSettings } from '@/modules/club/repository';
 import type { EventLifecycleStatus, EventVisibility } from '@/modules/events/types';
-import { safeGetLogoContestBannerForViewer } from '@/modules/logo-contest/banner';
+import {
+  safeGetLogoContestBannerForViewer,
+  safeListArchivedLogoContestEventsForViewer,
+} from '@/modules/logo-contest/banner';
 import {
   safeGetCoreAdminSession,
   safeGetCoreMemberSession,
+  safeGetSiteHeaderAdminContext,
   safeListEventsForViewer,
 } from '@/modules/pages/data';
 import { formatVietnamDateTime, toSiteFooterSettings } from '@/modules/pages/view-helpers';
@@ -50,11 +54,12 @@ export default async function SuKienPage({
   searchParams: Promise<EventsSearchParams>;
 }) {
   const resolved = await searchParams;
-  const [member, admin] = await Promise.all([
+  const [member, admin, headerAdmin] = await Promise.all([
     safeGetCoreMemberSession(),
     safeGetCoreAdminSession(),
+    safeGetSiteHeaderAdminContext(),
   ]);
-  const canSeeInternal = member !== null && member.status !== 'locked';
+  const canSeeInternal = Boolean(admin) || (member !== null && member.status !== 'locked');
 
   const activeVisibility: EventVisibility | undefined =
     resolved.visibility === 'public'
@@ -69,14 +74,18 @@ export default async function SuKienPage({
   const activeTag = resolved.tag?.trim() || undefined;
   const activeSearch = resolved.q?.trim() || undefined;
 
-  const [settings, allAccessibleEvents, logoContestBanner] = await Promise.all([
+  const [settings, cmsEvents, archivedLogoContestEvents, logoContestBanner] = await Promise.all([
     getClubSettings(),
     safeListEventsForViewer(member),
+    safeListArchivedLogoContestEventsForViewer({ member, admin }),
     safeGetLogoContestBannerForViewer({ member, admin }),
   ]);
 
+  const allAccessibleEvents = [...cmsEvents, ...archivedLogoContestEvents];
+
   const showLogoContestBanner =
     logoContestBanner !== null &&
+    !(logoContestBanner.phase === 'published' && admin === null) &&
     activeVisibility !== 'public' &&
     !(activeStatus === 'open' && logoContestBanner.phase === 'published') &&
     !(activeStatus === 'ended' && logoContestBanner.phase !== 'published');
@@ -115,21 +124,17 @@ export default async function SuKienPage({
   const hasActiveFilter = Boolean(activeVisibility || activeStatus || activeTag || activeSearch);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
-      <SiteHeader member={member} />
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <SiteHeader member={member} admin={headerAdmin} />
 
-      <main className="flex-1">
-        <section className="border-b border-[#E2E8F0] bg-[#FFFFFF]">
-          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+      <main id="main-content" className="flex-1">
+        <section className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
             <div className="max-w-3xl space-y-3">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--brand-primary)] uppercase">
-                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sự kiện & Hoạt động</span>
-              </p>
-              <h1 className="text-3xl font-bold tracking-tight text-[#1E293B] sm:text-4xl">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
                 Sự kiện UET AI
               </h1>
-              <p className="text-base leading-relaxed text-[#475569]">
+              <p className="text-base leading-relaxed text-[var(--ink-secondary)]">
                 Theo dõi các buổi workshop chuyên đề, seminar nghiên cứu và sự kiện cộng đồng do
                 Câu lạc bộ Trí tuệ Nhân tạo tổ chức.
               </p>
@@ -138,12 +143,16 @@ export default async function SuKienPage({
         </section>
 
         {showLogoContestBanner && logoContestBanner ? (
-          <section className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
-            <div className="rounded-2xl border border-[#BAE6FD] bg-gradient-to-r from-[#F0F9FF] to-[#FFFFFF] p-5 shadow-sm sm:p-6">
+          <section
+            className={`mx-auto max-w-6xl px-4 pt-8 sm:px-6 ${
+              allAccessibleEvents.length === 0 ? 'pb-12 sm:pb-16' : 'pb-2'
+            }`}
+          >
+            <div className="rounded-[12px] border border-[var(--border-strong)] bg-[var(--brand-primary-soft)] p-5 sm:p-6">
               <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="max-w-3xl space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center rounded-full border border-[#BAE6FD] bg-[#FFFFFF] px-3 py-1 text-xs font-semibold text-[#0369A1]">
+                    <span className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--brand-primary-ink)]">
                       Nội bộ CLB
                     </span>
                     <span
@@ -152,21 +161,21 @@ export default async function SuKienPage({
                       {logoContestBanner.phaseLabel}
                     </span>
                   </div>
-                  <h2 className="text-xl font-bold text-[#1E293B] sm:text-2xl">
+                  <h2 className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
                     {logoContestBanner.title}
                   </h2>
                   {logoContestBanner.description ? (
-                    <p className="text-sm leading-relaxed text-[#475569]">
+                    <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
                       {logoContestBanner.description}
                     </p>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-xs sm:text-sm">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#0369A1]">
-                      <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-gold-ink)]">
+                      <Trophy className="h-4 w-4 shrink-0 text-[var(--accent-gold)]" aria-hidden="true" />
                       <span>{logoContestBanner.prizeSummary}</span>
                     </span>
                     {logoContestDeadlineLabel ? (
-                      <span className="inline-flex items-center gap-1.5 text-[#475569]">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[var(--ink-secondary)]">
                         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>Hạn chót: {logoContestDeadlineLabel}</span>
                       </span>
@@ -176,7 +185,7 @@ export default async function SuKienPage({
 
                 <Link
                   href={logoContestBanner.href}
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[var(--brand-primary-hover)]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                 >
                   <span>{logoContestBanner.ctaLabel}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -189,7 +198,7 @@ export default async function SuKienPage({
         {allAccessibleEvents.length > 0 ? (
           <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
             {/* Filters */}
-            <div className="mb-8 space-y-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:p-5">
+            <div className="mb-8 space-y-4 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
                   {canSeeInternal ? (
@@ -200,10 +209,10 @@ export default async function SuKienPage({
                           tag: activeTag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           !activeVisibility
-                            ? 'bg-[var(--brand-primary)] text-white'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Tất cả
@@ -215,10 +224,10 @@ export default async function SuKienPage({
                           tag: activeTag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           activeVisibility === 'public'
-                            ? 'bg-[var(--brand-primary)] text-white'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Công khai
@@ -230,10 +239,10 @@ export default async function SuKienPage({
                           tag: activeTag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           activeVisibility === 'internal'
-                            ? 'bg-[var(--brand-primary)] text-white'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Sự kiện nội bộ
@@ -250,10 +259,10 @@ export default async function SuKienPage({
                             tag: activeTag,
                             q: activeSearch,
                           })}
-                          className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                          className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                             !activeStatus
-                              ? 'bg-[var(--brand-primary)] text-white'
-                              : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                              : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
                           Tất cả trạng thái
@@ -266,10 +275,10 @@ export default async function SuKienPage({
                           tag: activeTag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           activeStatus === 'open'
-                            ? 'bg-[var(--brand-soft)] text-[var(--brand-primary-hover)] ring-1 ring-sky-200'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)] ring-1 ring-[var(--brand-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Đang mở
@@ -281,10 +290,10 @@ export default async function SuKienPage({
                           tag: activeTag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           activeStatus === 'ended'
-                            ? 'bg-[var(--brand-soft)] text-[var(--brand-primary-hover)] ring-1 ring-sky-200'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)] ring-1 ring-[var(--brand-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Đã kết thúc
@@ -301,7 +310,7 @@ export default async function SuKienPage({
                   {activeTag ? <input type="hidden" name="tag" value={activeTag} /> : null}
                   <div className="relative flex-1">
                     <Search
-                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#475569]"
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--ink-tertiary)]"
                       aria-hidden="true"
                     />
                     <input
@@ -310,12 +319,12 @@ export default async function SuKienPage({
                       defaultValue={activeSearch ?? ''}
                       placeholder="Tìm kiếm sự kiện..."
                       aria-label="Tìm kiếm sự kiện"
-                      className="min-h-[44px] w-full rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] pr-3 pl-10 text-sm text-[#1E293B] placeholder:text-[#475569]/70 focus:border-[var(--brand-primary)] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] pr-3 pl-10 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--brand-teal)]"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-[6px] bg-[var(--brand-primary)] px-4 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                   >
                     Tìm
                   </button>
@@ -323,8 +332,8 @@ export default async function SuKienPage({
               </div>
 
               {availableTags.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-3">
-                  <span className="text-xs font-semibold text-[#475569]">Chủ đề:</span>
+                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
+                  <span className="text-xs font-semibold text-[var(--ink-secondary)]">Chủ đề:</span>
                   {availableTags.map((tag) => {
                     const isSelected = activeTag?.toLowerCase() === tag.toLowerCase();
                     return (
@@ -336,10 +345,10 @@ export default async function SuKienPage({
                           tag: isSelected ? undefined : tag,
                           q: activeSearch,
                         })}
-                        className={`inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-[36px] items-center rounded-[6px] px-3 font-mono text-xs font-medium transition-colors ${
                           isSelected
-                            ? 'bg-[var(--brand-primary)] text-white'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         #{tag}
@@ -350,7 +359,7 @@ export default async function SuKienPage({
                   {hasActiveFilter ? (
                     <Link
                       href="/su-kien"
-                      className="ml-auto inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-xs font-semibold text-[var(--brand-primary)] hover:bg-[var(--brand-soft)]"
+                      className="ml-auto inline-flex min-h-[36px] items-center gap-1 rounded-[6px] px-3 text-xs font-semibold text-[var(--brand-teal)] hover:bg-[var(--brand-teal-soft)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Xóa bộ lọc</span>
@@ -361,24 +370,32 @@ export default async function SuKienPage({
             </div>
 
             {filteredEvents.length > 0 ? (
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {filteredEvents.map((event) => (
                   <EventCard key={event.id} event={event} />
                 ))}
               </div>
             ) : (
-              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center">
-                <p className="text-sm text-[#475569]">
+              <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+                <p className="text-sm text-[var(--ink-secondary)]">
                   Không tìm thấy sự kiện nào phù hợp với bộ lọc hiện tại.
                 </p>
                 <Link
                   href="/su-kien"
-                  className="mt-3 inline-flex min-h-[44px] items-center rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                  className="mt-4 inline-flex min-h-[44px] items-center rounded-[6px] bg-[var(--brand-primary)] px-4 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                 >
                   Xem tất cả sự kiện
                 </Link>
               </div>
             )}
+          </section>
+        ) : !logoContestBanner ? (
+          <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+            <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+              <p className="text-sm text-[var(--ink-secondary)]">
+                Hiện chưa có sự kiện nào được công bố.
+              </p>
+            </div>
           </section>
         ) : null}
       </main>

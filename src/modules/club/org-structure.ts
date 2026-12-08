@@ -38,11 +38,11 @@ export const CLUB_DEPARTMENTS: readonly ClubDepartmentInfo[] = [
   },
   {
     id: 'media',
-    code: 'BAN 02 · 2 TIỂU BAN',
+    code: 'BAN 02 · 2 TIỂU BAN + CHUYÊN MÔN',
     name: 'Ban Truyền Thông',
     englishSubtitle: 'Media & Communications',
     summary:
-      'Kể câu chuyện AI bằng ngôn ngữ gần gũi, trực quan và xây dựng bộ nhận diện hình ảnh CLB qua 2 tiểu ban.',
+      'Kể câu chuyện AI bằng ngôn ngữ gần gũi, trực quan và xây dựng bộ nhận diện hình ảnh CLB qua 2 tiểu ban, đồng thời đóng góp nhân lực cho Tiểu ban Chuyên môn.',
     subTeams: [
       {
         name: '1. Tiểu ban Nội dung',
@@ -56,13 +56,20 @@ export const CLUB_DEPARTMENTS: readonly ClubDepartmentInfo[] = [
         description:
           'Thiết kế ấn phẩm truyền thông, infographic, poster sự kiện và giữ vững bộ nhận diện thương hiệu UET AI.',
       },
+      {
+        name: 'Tiểu ban Chuyên môn (liên ban)',
+        shortLabel: 'Chuyên môn',
+        highlightBadge: 'Lọc từ 2 ban',
+        description:
+          'Tuyển lọc thành viên kỹ thuật nổi bật từ cả Ban Truyền Thông & Ban Thành Viên để phụ trách Seminar, Paper Reading, dự án AI và Mentor tân binh.',
+      },
     ],
     goodFitFor:
       'Các bạn sáng tạo nội dung, thích viết lách mạch lạc hoặc có tư duy thẩm mỹ và đam mê thiết kế đồ họa.',
   },
   {
     id: 'member',
-    code: 'BAN 03 · 4 TIỂU BAN',
+    code: 'BAN 03 · 3 TIỂU BAN + CHUYÊN MÔN',
     name: 'Ban Thành Viên',
     englishSubtitle: 'Members, Operations & Core Specialist',
     summary:
@@ -87,7 +94,7 @@ export const CLUB_DEPARTMENTS: readonly ClubDepartmentInfo[] = [
           'Lên kế hoạch, kịch bản và điều phối hậu cần cho Seminar, Workshop, tuyển quân và hoạt động gắn kết (bonding).',
       },
       {
-        name: '4. Tiểu ban Chuyên môn',
+        name: 'Tiểu ban Chuyên môn (liên ban)',
         shortLabel: 'Chuyên môn',
         highlightBadge: 'Lọc từ 2 ban',
         description:
@@ -114,3 +121,74 @@ export const DEPARTMENT_NAME_SUGGESTIONS: readonly string[] = [
   'Ban Thành Viên · Tiểu ban Chuyên môn',
   'Ban Cố vấn',
 ];
+
+/**
+ * Canonical 2-department options displayed to members in onboarding and Admin member forms.
+ */
+export const MEMBER_DEPARTMENT_SUGGESTIONS: readonly string[] = [
+  'Ban Truyền Thông',
+  'Ban Truyền Thông · Tiểu ban Nội dung',
+  'Ban Truyền Thông · Tiểu ban Thiết kế',
+  'Ban Thành Viên',
+  'Ban Thành Viên · Tiểu ban Tài chính',
+  'Ban Thành Viên · Tiểu ban Đối ngoại',
+  'Ban Thành Viên · Tiểu ban Tổ chức Sự kiện',
+  'Ban Thành Viên · Tiểu ban Chuyên môn',
+];
+
+function normalizeDeptKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Normalizes raw Google Sheets or form `BAN` values to the canonical 2-department
+ * club structure (`Ban Truyền Thông` and `Ban Thành Viên` + sub-teams).
+ * Unrecognized non-empty values are returned trimmed as-is.
+ */
+export function normalizeMemberDepartment(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) {
+    return null;
+  }
+
+  const normalized = normalizeDeptKey(trimmed);
+
+  if (normalized.includes('noi dung') || normalized.includes('content')) {
+    return 'Ban Truyền Thông · Tiểu ban Nội dung';
+  }
+  if (normalized.includes('thiet ke') || normalized.includes('design')) {
+    return 'Ban Truyền Thông · Tiểu ban Thiết kế';
+  }
+  if (
+    normalized === 'tt' ||
+    normalized === 'truyen thong' ||
+    normalized === 'ban truyen thong' ||
+    normalized === 'media'
+  ) {
+    return 'Ban Truyền Thông';
+  }
+
+  if (normalized.includes('tai chinh') || normalized.includes('finance')) {
+    return 'Ban Thành Viên · Tiểu ban Tài chính';
+  }
+  if (normalized.includes('doi ngoai') || normalized.includes('external')) {
+    return 'Ban Thành Viên · Tiểu ban Đối ngoại';
+  }
+  if (normalized.includes('su kien') || normalized.includes('event')) {
+    return 'Ban Thành Viên · Tiểu ban Tổ chức Sự kiện';
+  }
+  if (normalized.includes('chuyen mon') || normalized.includes('ky thuat')) {
+    return 'Ban Thành Viên · Tiểu ban Chuyên môn';
+  }
+  if (normalized === 'tv' || normalized === 'thanh vien' || normalized === 'ban thanh vien') {
+    return 'Ban Thành Viên';
+  }
+
+  return trimmed;
+}

@@ -23,6 +23,9 @@ export type WhitelistDirectorySourceRow = {
   positionLabel: string | null;
   department: string | null;
   generation: string | null;
+  cohortClassMajor?: string | null;
+  school?: string | null;
+  bio?: string | null;
 };
 
 export const MEMBER_RANK_TIERS: ReadonlyArray<{
@@ -165,7 +168,8 @@ export function buildClubMemberDirectory(input: {
   whitelistMembers?: WhitelistDirectorySourceRow[];
 }): ClubDirectoryMember[] {
   const directory: ClubDirectoryMember[] = [];
-  const seenNames = new Set<string>();
+  const seenOrgNames = new Set<string>();
+  const seenWhitelistIds = new Set<string>();
 
   for (const org of input.orgMembers) {
     if (!org.isActive) continue;
@@ -173,7 +177,10 @@ export function buildClubMemberDirectory(input: {
     if (!fullName) continue;
 
     const normalizedName = normalizeVi(fullName);
-    seenNames.add(normalizedName);
+    if (seenOrgNames.has(normalizedName)) {
+      continue;
+    }
+    seenOrgNames.add(normalizedName);
 
     const roleTitle = org.roleTitle.trim() || 'Thành viên';
     directory.push({
@@ -195,16 +202,25 @@ export function buildClubMemberDirectory(input: {
     if (!fullName) continue;
 
     const normalizedName = normalizeVi(fullName);
-    if (seenNames.has(normalizedName)) {
+    if (seenOrgNames.has(normalizedName) || seenWhitelistIds.has(member.id)) {
       continue;
     }
-    seenNames.add(normalizedName);
+    seenWhitelistIds.add(member.id);
 
     const groupType: ClubOrgGroupType = member.isBcn ? 'bcn' : 'department';
     const roleTitle =
       member.positionLabel?.trim() || (member.isBcn ? 'Ban Chủ Nhiệm' : 'Thành viên');
     const departmentName = member.department?.trim() || (member.isBcn ? 'Ban Chủ Nhiệm' : null);
     const generation = member.generation?.trim();
+    const cohortClassMajor = member.cohortClassMajor?.trim();
+    const school = member.school?.trim();
+    const selfBio = member.bio?.trim();
+    const metaParts = [
+      cohortClassMajor,
+      school,
+      generation ? `Khóa / Gen: ${generation}` : '',
+    ].filter(Boolean);
+    const bioText = [...metaParts, selfBio].filter(Boolean).join(' · ') || null;
 
     directory.push({
       id: `member:${member.id}`,
@@ -214,7 +230,7 @@ export function buildClubMemberDirectory(input: {
       departmentKey: resolveDirectoryDepartmentKey(groupType, departmentName),
       departmentName,
       avatarUrl: null,
-      bio: generation ? `Khóa / Gen: ${generation}` : null,
+      bio: bioText,
       tier: classifyMemberRankTier(roleTitle, groupType),
       sortOrder: 10_000,
     });

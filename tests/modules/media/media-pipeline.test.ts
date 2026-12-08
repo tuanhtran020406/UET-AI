@@ -403,6 +403,28 @@ describe('dual-bucket storage & visibility migration', () => {
     expect(storage.buckets['internal-media'].size).toBe(0);
     expect(storage.calls.remove.filter((c) => c.bucket === 'public-media')).toHaveLength(0);
   });
+
+  it('migrateMediaVisibility blocks cross-feature storage migration outside CMS event prefixes', async () => {
+    const storage = createInMemoryStorageMock();
+    const png = await createSamplePng(400, 400);
+    await storage.client.from('internal-media').upload('logo-contest/logo-contest/images/secret.webp', png, {
+      contentType: 'image/webp',
+    });
+
+    await expect(
+      migrateMediaVisibility(
+        ['internal-media:logo-contest/logo-contest/images/secret.webp'],
+        'internal',
+        'public',
+        storage.client,
+      ),
+    ).rejects.toThrow(/ngoài thư mục/i);
+
+    expect(
+      storage.buckets['internal-media'].has('logo-contest/logo-contest/images/secret.webp'),
+    ).toBe(true);
+    expect(storage.buckets['public-media'].size).toBe(0);
+  });
 });
 
 describe('POST /api/cms/media/upload', () => {

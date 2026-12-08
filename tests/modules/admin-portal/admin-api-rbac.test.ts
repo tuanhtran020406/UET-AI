@@ -15,6 +15,7 @@ const {
   mockListAdminMembers,
   mockListWhitelistSyncLogs,
   mockUpdateAdminMember,
+  mockFindAdminMemberById,
   mockAdminAuthService,
 } = vi.hoisted(() => {
   const service = {
@@ -54,6 +55,7 @@ const {
     mockListAdminMembers: vi.fn(),
     mockListWhitelistSyncLogs: vi.fn(),
     mockUpdateAdminMember: vi.fn(),
+    mockFindAdminMemberById: vi.fn(),
     mockAdminAuthService: service,
   };
 });
@@ -110,6 +112,7 @@ vi.mock('@/modules/admin-portal/gate', async () => {
     listAdminMembers: mockListAdminMembers,
     listWhitelistSyncLogs: mockListWhitelistSyncLogs,
     updateAdminMember: mockUpdateAdminMember,
+    findAdminMemberById: mockFindAdminMemberById,
   };
 });
 
@@ -352,6 +355,88 @@ describe('Admin Members API RBAC & Overrides', () => {
       resetOverrides: true,
     });
   });
+
+  it('allows only Root Admin to revoke editor role, rejecting Sub-admin with 403 ROOT_ADMIN_REQUIRED', async () => {
+    // Sub-admin active in DB
+    mockRequireAdmin.mockResolvedValue({
+      adminId: 'sub-1',
+      username: 'subadmin',
+      isRoot: false,
+    });
+    mockAdminAccountRepo.findById.mockResolvedValue({
+      id: 'sub-1',
+      username: 'subadmin',
+      passwordHash: 'hash',
+      isRoot: false,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    // Sub-admin CAN promote a member to editor
+    mockUpdateAdminMember.mockResolvedValueOnce({ id: 'm-1', role: 'editor', roleOverride: true });
+    const grantRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'editor' }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(grantRes.status).toBe(200);
+
+    // Sub-admin CANNOT revoke an existing editor back to member
+    mockFindAdminMemberById.mockResolvedValueOnce({ id: 'm-1', role: 'editor' });
+    const revokeBySubRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'member' }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(revokeBySubRes.status).toBe(403);
+
+    // Sub-admin CANNOT resetOverrides on an existing editor
+    mockFindAdminMemberById.mockResolvedValueOnce({ id: 'm-1', role: 'editor' });
+    const resetBySubRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ resetOverrides: true }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(resetBySubRes.status).toBe(403);
+
+    // Root Admin CAN revoke editor back to member anytime
+    mockRequireAdmin.mockResolvedValueOnce({
+      adminId: 'admin-1',
+      username: 'rootadmin',
+      isRoot: true,
+    });
+    mockAdminAccountRepo.findById.mockResolvedValueOnce({
+      id: 'admin-1',
+      username: 'rootadmin',
+      passwordHash: 'hash',
+      isRoot: true,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    mockUpdateAdminMember.mockResolvedValueOnce({ id: 'm-1', role: 'member', roleOverride: true });
+    const revokeByRootRes = await patchMember(
+      new Request('https://uet-ai.vn/api/admin/members/m-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'member' }),
+      }),
+      { params: Promise.resolve({ id: 'm-1' }) },
+    );
+    expect(revokeByRootRes.status).toBe(200);
+  });
 });
 
 describe('Admin Accounts API Root-Only RBAC', () => {
@@ -520,7 +605,9 @@ describe('Admin Auth Login & Recovery API', () => {
       totpCode: '123456',
       rateLimitKey: 'login:203.0.113.10:rootadmin',
     });
-    expect(mockCreateAdminSessionToken).toHaveBeenCalledWith(session);
+    expect(mockCreateAdminSessionToken).toHaveBeenCalledWith(session, {
+      sessionFingerprint: expect.any(String),
+    });
     expect(mockSetAdminSessionCookie).toHaveBeenCalledWith('signed-jwt-token');
     expect(ADMIN_SESSION_COOKIE_NAME).toBe('uet_ai_admin_session');
 
@@ -880,7 +967,7 @@ describe('requireAdminApiSession active-account enforcement & updateAdminMember 
       };
     });
 
-    // 1. Updating only positionLabel and isBcn must NOT set role_override or status_override
+    // 1. Updating only positionLabel and isBcn sets position_override = true without setting role_override or status_override
     await actualGate.updateAdminMember('m-1', {
       positionLabel: 'Trưởng ban Kỹ thuật',
       isBcn: true,
@@ -888,6 +975,7 @@ describe('requireAdminApiSession active-account enforcement & updateAdminMember 
     expect(capturedPatches[0]).toEqual({
       position_label: 'Trưởng ban Kỹ thuật',
       is_bcn: true,
+      position_override: true,
     });
     expect(capturedPatches[0]).not.toHaveProperty('role_override');
     expect(capturedPatches[0]).not.toHaveProperty('status_override');
@@ -908,11 +996,54 @@ describe('requireAdminApiSession active-account enforcement & updateAdminMember 
     });
     expect(capturedPatches[2]).not.toHaveProperty('role_override');
 
-    // 4. resetOverrides clears role_override = false and status_override = false
+    // 4. resetOverrides clears role_override, status_override, and position_override
     await actualGate.updateAdminMember('m-1', { resetOverrides: true });
     expect(capturedPatches[3]).toEqual({
       role_override: false,
       status_override: false,
+      position_override: false,
     });
+  });
+
+  it('blocks Sub-admins from bypassing Editor revocation via roleOverride: false or non-active status', async () => {
+    mockRequireAdmin.mockResolvedValue({
+      adminId: 'sub-1',
+      username: 'subadmin',
+      isRoot: false,
+    });
+    mockAdminAccountRepo.findById.mockResolvedValue({
+      id: 'sub-1',
+      username: 'subadmin',
+      passwordHash: 'hash',
+      isRoot: false,
+      isActive: true,
+      totpSecretEncrypted: null,
+      totpEnabled: false,
+      securityQuestions: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    mockFindAdminMemberById.mockResolvedValue({
+      id: 'm-editor',
+      role: 'editor',
+      status: 'active',
+    });
+
+    for (const payload of [
+      { roleOverride: false },
+      { status: 'locked' },
+      { status: 'alumni' },
+    ]) {
+      const res = await patchMember(
+        new Request('https://uet-ai.vn/api/admin/members/m-editor', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+        { params: Promise.resolve({ id: 'm-editor' }) },
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'ROOT_ADMIN_REQUIRED' });
+    }
   });
 });

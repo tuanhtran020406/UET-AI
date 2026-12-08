@@ -1,8 +1,10 @@
 import type { NextResponse } from 'next/server';
-import { resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { assertCanParticipate, resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { MAX_CONTEST_IMAGE_BYTES } from '@/modules/logo-contest/media';
 import { logoContestService } from '@/modules/logo-contest/service';
 import { LogoContestError } from '@/modules/logo-contest/types';
 import {
+  assertContentLengthWithin,
   getContestSlugFromRequest,
   handleLogoContestApiError,
   jsonNoStore,
@@ -22,13 +24,15 @@ export async function PATCH(
     const { id } = await context.params;
     const slug = getContestSlugFromRequest(request);
     const viewer = await resolveLogoContestViewer();
+    assertCanParticipate(viewer);
+    assertContentLengthWithin(request, MAX_CONTEST_IMAGE_BYTES);
     const formData = await parseFormDataBody(request);
 
     const titleEntry = formData.get('title');
     const title = typeof titleEntry === 'string' ? titleEntry : undefined;
 
     const fileEntry = formData.get('file') ?? formData.get('image');
-    const rawBuffer = await readUploadedFileBuffer(fileEntry);
+    const rawBuffer = await readUploadedFileBuffer(fileEntry, MAX_CONTEST_IMAGE_BYTES);
     const fileBuffer = rawBuffer && rawBuffer.length > 0 ? rawBuffer : undefined;
 
     if (title === undefined && fileBuffer === undefined) {

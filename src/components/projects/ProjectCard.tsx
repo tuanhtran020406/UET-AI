@@ -9,27 +9,32 @@ type ProjectCardProps = {
 };
 
 /**
- * Shared Bento Grid card for AI projects, research, awards, and interactive games.
+ * Editorial card for AI projects, research monographs, awards, and interactive games.
+ * Uses a stretched heading link so the card has 1 primary tab stop while keeping `Chơi ngay` raised.
  */
 export function ProjectCard({ project }: ProjectCardProps) {
   const playUrl = project.category === 'game' ? sanitizeExternalHttpUrl(project.demoOrPlayUrl) : null;
 
   return (
-    <BentoCard as="article" className="flex h-full flex-col overflow-hidden">
+    <BentoCard
+      as="article"
+      hoverable={false}
+      className="group relative flex h-full flex-col overflow-hidden transition-[transform,border-color,box-shadow] duration-200 [&:hover:not(:has([data-external-cta]:hover))]:-translate-y-0.5 [&:hover:not(:has([data-external-cta]:hover))]:border-[var(--border-strong)] [&:hover:not(:has([data-external-cta]:hover))]:shadow-[var(--shadow-card-hover)]"
+    >
       {project.coverImageUrl ? (
-        <Link href={`/du-an/${project.slug}`} className="block aspect-[16/9] overflow-hidden bg-[#F8FAFC]">
+        <div className="aspect-[16/9] overflow-hidden border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
           <img
             src={project.coverImageUrl}
             alt={project.title}
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.02]"
+            className="h-full w-full object-cover transition-transform duration-300 group-[&:hover:not(:has([data-external-cta]:hover))]:scale-[1.02]"
           />
-        </Link>
+        </div>
       ) : null}
 
-      <div className="flex flex-1 flex-col p-5">
+      <div className="flex flex-1 flex-col p-6">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-medium">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-soft)] px-2.5 py-0.5 text-[var(--brand-primary-hover)]">
+          <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--brand-teal-soft)] px-2.5 py-0.5 text-[var(--brand-teal)]">
             {project.category === 'game' ? (
               <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
             ) : null}
@@ -38,47 +43,48 @@ export function ProjectCard({ project }: ProjectCardProps) {
             ) : null}
             <span>{PROJECT_CATEGORY_LABELS[project.category]}</span>
           </span>
-          <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[#475569]">
+          <span className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-xs tabular-nums text-[var(--ink-secondary)]">
             {project.year}
           </span>
           {project.awardRank ? (
-            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-amber-800">
+            <span className="rounded-full border border-[var(--accent-gold)]/30 bg-[var(--accent-gold-soft)] px-2.5 py-0.5 text-[var(--accent-gold-ink)]">
               {project.awardRank}
             </span>
           ) : null}
         </div>
 
-        <h3 className="text-lg font-semibold leading-snug text-[#1E293B]">
+        <h3 className="text-xl font-semibold leading-snug tracking-tight text-[var(--ink-primary)]">
           <Link
             href={`/du-an/${project.slug}`}
-            className="transition-colors hover:text-[var(--brand-primary)]"
+            className="transition-colors after:absolute after:inset-0 hover:text-[var(--brand-teal)]"
           >
             {project.title}
           </Link>
         </h3>
 
         {project.summary ? (
-          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[#475569]">
+          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
             {project.summary}
           </p>
         ) : null}
 
         {project.authorsText ? (
-          <p className="mt-3 text-xs text-[#475569]">
-            <span className="font-medium text-[#1E293B]">Thực hiện:</span> {project.authorsText}
+          <p className="mt-3 text-xs text-[var(--ink-secondary)]">
+            <span className="font-medium text-[var(--ink-primary)]">Thực hiện:</span>{' '}
+            {project.authorsText}
           </p>
         ) : null}
 
         {project.venueOrCompetition ? (
-          <p className="mt-1 text-xs text-[#475569]">{project.venueOrCompetition}</p>
+          <p className="mt-1 text-xs text-[var(--ink-tertiary)]">{project.venueOrCompetition}</p>
         ) : null}
 
         {project.domainTags.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {project.domainTags.slice(0, 4).map((tag) => (
+            {project.domainTags.slice(0, 2).map((tag) => (
               <span
                 key={tag}
-                className="rounded-md bg-[#F8FAFC] px-2 py-0.5 text-xs text-[#475569]"
+                className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-xs text-[var(--ink-secondary)]"
               >
                 {tag}
               </span>
@@ -92,20 +98,21 @@ export function ProjectCard({ project }: ProjectCardProps) {
               href={playUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+              data-external-cta="true"
+              className="relative z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[var(--brand-primary)] px-4 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
             >
               <Gamepad2 className="h-4 w-4" aria-hidden="true" />
               <span>Chơi ngay</span>
             </a>
           ) : null}
 
-          <Link
-            href={`/du-an/${project.slug}`}
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-primary)] transition-colors hover:text-[var(--brand-primary-hover)]"
+          <span
+            aria-hidden="true"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-teal)] transition-colors group-[&:hover:not(:has([data-external-cta]:hover))]:text-[var(--brand-teal-hover)]"
           >
             <span>Chi tiết</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          </span>
         </div>
       </div>
     </BentoCard>

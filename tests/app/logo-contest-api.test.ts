@@ -20,9 +20,15 @@ const mockService = vi.hoisted(() => ({
   handlePhaseAction: vi.fn(),
 }));
 
-vi.mock('@/modules/logo-contest/auth', () => ({
-  resolveLogoContestViewer: mockResolveLogoContestViewer,
-}));
+vi.mock('@/modules/logo-contest/auth', async () => {
+  const actual = await vi.importActual<typeof import('@/modules/logo-contest/auth')>(
+    '@/modules/logo-contest/auth',
+  );
+  return {
+    ...actual,
+    resolveLogoContestViewer: mockResolveLogoContestViewer,
+  };
+});
 
 vi.mock('@/modules/logo-contest/service', () => ({
   logoContestService: mockService,
@@ -208,7 +214,20 @@ describe('/api/events/logo-contest REST routes', () => {
   });
 
   describe('POST /api/events/logo-contest/submissions', () => {
-    it('returns 400 when title or file is missing in multipart/form-data', async () => {
+    it('returns 401 before parsing formData when unauthenticated', async () => {
+      mockResolveLogoContestViewer.mockResolvedValue({ admin: null, member: null });
+      const badReq = {
+        url: 'http://localhost/api/events/logo-contest/submissions',
+        headers: new Headers(),
+        formData: vi.fn(() => Promise.reject(new Error('should not be buffered'))),
+      } as unknown as Request;
+
+      const res = await createSubmissionRoute(badReq);
+      expect(res.status).toBe(401);
+      expect((badReq.formData as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when file is missing and allows omitted title (defaults server-side)', async () => {
       const formMissingFile = new FormData();
       formMissingFile.set('title', 'Logo Alpha');
 
@@ -222,6 +241,9 @@ describe('/api/events/logo-contest REST routes', () => {
       expect(resNoFile.headers.get('Cache-Control')).toBe('no-store');
       expect(mockService.createSubmission).not.toHaveBeenCalled();
 
+      const createdWithoutTitle = { id: 'sub-no-title', title: 'Phương án dự thi' };
+      mockService.createSubmission.mockResolvedValueOnce(createdWithoutTitle);
+
       const formMissingTitle = new FormData();
       formMissingTitle.set('file', new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' }));
 
@@ -231,9 +253,16 @@ describe('/api/events/logo-contest REST routes', () => {
           body: formMissingTitle,
         }),
       );
-      expect(resNoTitle.status).toBe(400);
+      expect(resNoTitle.status).toBe(201);
       expect(resNoTitle.headers.get('Cache-Control')).toBe('no-store');
-      expect(mockService.createSubmission).not.toHaveBeenCalled();
+      expect(mockService.createSubmission).toHaveBeenCalledWith(
+        DEFAULT_CONTEST_SLUG,
+        MEMBER_VIEWER,
+        {
+          fileBuffer: Buffer.from([1, 2, 3]),
+        },
+      );
+      expect(await resNoTitle.json()).toEqual({ ok: true, submission: createdWithoutTitle });
     });
 
     it('returns 201 and delegates Buffer + title to createSubmission', async () => {
@@ -354,20 +383,7 @@ describe('/api/events/logo-contest REST routes', () => {
   });
 
   describe('POST /api/events/logo-contest/submissions/[id]/supplement', () => {
-    it('returns 400 when meaningText or svg is missing', async () => {
-      const formMissingSvg = new FormData();
-      formMissingSvg.set('meaningText', 'Ý nghĩa thiết kế mang tinh thần công nghệ UET AI.');
-
-      const resNoSvg = await supplementSubmissionRoute(
-        new Request('http://localhost/api/events/logo-contest/submissions/sub-1/supplement', {
-          method: 'POST',
-          body: formMissingSvg,
-        }),
-        makeRouteContext('sub-1'),
-      );
-      expect(resNoSvg.status).toBe(400);
-      expect(resNoSvg.headers.get('Cache-Control')).toBe('no-store');
-
+    it('returns 400 when meaningText is missing and 200 on meaningText-only JSON without requiring SVG', async () => {
       const formMissingText = new FormData();
       formMissingText.set('svg', new File(['<svg></svg>'], 'logo.svg', { type: 'image/svg+xml' }));
 
@@ -381,9 +397,34 @@ describe('/api/events/logo-contest REST routes', () => {
       expect(resNoText.status).toBe(400);
       expect(resNoText.headers.get('Cache-Control')).toBe('no-store');
       expect(mockService.submitR2Supplement).not.toHaveBeenCalled();
+
+      const updatedTextOnly = { id: 'sub-1', hasSvg: false };
+      mockService.submitR2Supplement.mockResolvedValueOnce(updatedTextOnly);
+
+      const resTextOnly = await supplementSubmissionRoute(
+        new Request('http://localhost/api/events/logo-contest/submissions/sub-1/supplement', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            meaningText: 'Ý nghĩa thiết kế mang tinh thần công nghệ UET AI.',
+          }),
+        }),
+        makeRouteContext('sub-1'),
+      );
+      expect(resTextOnly.status).toBe(200);
+      expect(resTextOnly.headers.get('Cache-Control')).toBe('no-store');
+      expect(mockService.submitR2Supplement).toHaveBeenCalledWith(
+        DEFAULT_CONTEST_SLUG,
+        MEMBER_VIEWER,
+        'sub-1',
+        {
+          meaningText: 'Ý nghĩa thiết kế mang tinh thần công nghệ UET AI.',
+        },
+      );
+      expect(await resTextOnly.json()).toEqual({ ok: true, submission: updatedTextOnly });
     });
 
-    it('returns 200 on valid meaningText + svg multipart upload', async () => {
+    it('also accepts optional svg in multipart upload and returns 200', async () => {
       const updated = { id: 'sub-1', hasSvg: true };
       mockService.submitR2Supplement.mockResolvedValue(updated);
 

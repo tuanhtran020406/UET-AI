@@ -10,9 +10,9 @@ export default async function QuanTriSuKienPage() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-        <h1 className="text-xl font-bold text-[#1E293B]">Quản lý Sự kiện & Dynamic QR</h1>
-        <p className="mt-1 text-sm text-[#475569]">
+      <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <h1 className="text-xl font-bold text-[var(--ink-primary)]">Quản lý Sự kiện & Dynamic QR</h1>
+        <p className="mt-1 text-sm text-[var(--ink-secondary)]">
           Phân tách quyền Công khai / Nội bộ, tải ảnh WebP tự động và xuất mã QR theo dõi lượt đăng
           ký.
         </p>

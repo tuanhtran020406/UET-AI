@@ -1,4 +1,5 @@
 import type { MemberRole, MemberStatus } from '@/modules/auth/types';
+import { normalizeMemberDepartment } from '@/modules/club/org-structure';
 
 export type WhitelistSheetStatus = Extract<MemberStatus, 'active' | 'alumni'>;
 
@@ -6,7 +7,11 @@ export type ParsedWhitelistMember = {
   email: string;
   fullName: string;
   role: MemberRole;
+  positionLabel: string | null;
+  isBcn: boolean;
   department: string | null;
+  cohortClassMajor: string | null;
+  school: string | null;
   generation: string | null;
   status: WhitelistSheetStatus;
 };
@@ -14,8 +19,10 @@ export type ParsedWhitelistMember = {
 type HeaderColumnMap = {
   email: number;
   fullName: number;
-  role: number;
+  positionLabel: number;
   department: number;
+  cohortClassMajor: number;
+  school: number;
   generation: number;
   status: number;
 };
@@ -41,15 +48,17 @@ function resolveHeaderColumns(headerRow: string[]): HeaderColumnMap | null {
   const map: HeaderColumnMap = {
     email: -1,
     fullName: -1,
-    role: -1,
+    positionLabel: -1,
     department: -1,
+    cohortClassMajor: -1,
+    school: -1,
     generation: -1,
     status: -1,
   };
 
   headerRow.forEach((cell, index) => {
     const normalized = normalizeHeader(cell);
-    if (!normalized) {
+    if (!normalized || normalized === 'stt') {
       return;
     }
 
@@ -68,12 +77,39 @@ function resolveHeaderColumns(headerRow: string[]): HeaderColumnMap | null {
       map.fullName = index;
       return;
     }
-    if (map.role === -1 && (normalized === 'vai tro' || normalized === 'role')) {
-      map.role = index;
+    if (
+      map.positionLabel === -1 &&
+      (normalized === 'chuc vu' ||
+        normalized === 'chuc danh' ||
+        normalized === 'position')
+    ) {
+      map.positionLabel = index;
       return;
     }
-    if (map.department === -1 && (normalized === 'ban' || normalized === 'department')) {
+    if (
+      map.department === -1 &&
+      (normalized === 'ban' || normalized === 'ban/tieu ban' || normalized === 'department')
+    ) {
       map.department = index;
+      return;
+    }
+    if (
+      map.cohortClassMajor === -1 &&
+      (normalized === 'lop' ||
+        normalized === 'class' ||
+        normalized === 'khoa/lop' ||
+        normalized === 'khoa lop' ||
+        normalized === 'khoa, lop, nganh' ||
+        normalized === 'lop/nganh')
+    ) {
+      map.cohortClassMajor = index;
+      return;
+    }
+    if (
+      map.school === -1 &&
+      (normalized === 'truong' || normalized === 'school' || normalized === 'don vi')
+    ) {
+      map.school = index;
       return;
     }
     if (
@@ -94,18 +130,38 @@ function resolveHeaderColumns(headerRow: string[]): HeaderColumnMap | null {
   return map.email >= 0 ? map : null;
 }
 
-function parseSheetRole(rawRole: string | undefined): MemberRole {
-  const normalized = normalizeHeader(rawRole);
-  if (
-    normalized === 'editor' ||
-    normalized === 'bien tap' ||
-    normalized === 'bien tap vien'
-  ) {
-    return 'editor';
+/**
+ * Infers BCN operational flag (`is_bcn`) from Google Sheets `CHỨC VỤ` / `BAN` values.
+ * Any non-empty position other than regular member/CTV/advisor (`Thành viên`, `Member`, `CTV`, `Cố vấn`)
+ * defaults to `is_bcn = true`; Admin can still adjust `is_bcn` manually if needed.
+ */
+export function inferIsBcnFromPosition(
+  positionLabel: string | null,
+  rawDepartment?: string | null,
+): boolean {
+  const normalizedDepartment = normalizeHeader(rawDepartment ?? undefined);
+  if (normalizedDepartment === 'bcn' || normalizedDepartment === 'ban chu nhiem') {
+    return true;
   }
 
-  // Admin privileges can never be granted via Google Sheets.
-  return 'member';
+  const normalizedPosition = normalizeHeader(positionLabel ?? undefined);
+  if (!normalizedPosition) {
+    return false;
+  }
+
+  if (
+    normalizedPosition === 'thanh vien' ||
+    normalizedPosition.startsWith('thanh vien ') ||
+    normalizedPosition === 'member' ||
+    normalizedPosition === 'ctv' ||
+    normalizedPosition === 'cong tac vien' ||
+    normalizedPosition.includes('co van') ||
+    normalizedPosition.includes('advisor')
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function parseSheetStatus(rawStatus: string | undefined): WhitelistSheetStatus {
@@ -123,7 +179,8 @@ function parseSheetStatus(rawStatus: string | undefined): WhitelistSheetStatus {
 
 /**
  * Parses raw 2D Google Sheets rows into normalized, deduplicated member records.
- * Duplicate emails are resolved with last-row-wins semantics.
+ * Supports the canonical 7-column layout (`STT | EMAIL | HỌ VÀ TÊN | CHỨC VỤ | BAN | LỚP | TRƯỜNG`).
+ * All synced rows default to `role = 'member'`; duplicate emails resolve with last-row-wins semantics.
  */
 export function parseWhitelistRows(values: string[][]): ParsedWhitelistMember[] {
   if (!Array.isArray(values) || values.length < 2) {
@@ -154,16 +211,27 @@ export function parseWhitelistRows(values: string[][]): ParsedWhitelistMember[] 
     }
 
     const fullName = columns.fullName >= 0 ? (row[columns.fullName] ?? '').trim() : '';
-    const role = columns.role >= 0 ? parseSheetRole(row[columns.role]) : 'member';
-    const department = columns.department >= 0 ? emptyToNull(row[columns.department]) : null;
+    const positionLabel =
+      columns.positionLabel >= 0 ? emptyToNull(row[columns.positionLabel]) : null;
+    const rawDepartment = columns.department >= 0 ? emptyToNull(row[columns.department]) : null;
+    const department = normalizeMemberDepartment(rawDepartment);
+    const isBcn = inferIsBcnFromPosition(positionLabel, rawDepartment);
+    const cohortClassMajor =
+      columns.cohortClassMajor >= 0 ? emptyToNull(row[columns.cohortClassMajor]) : null;
+    const school = columns.school >= 0 ? emptyToNull(row[columns.school]) : null;
     const generation = columns.generation >= 0 ? emptyToNull(row[columns.generation]) : null;
     const status = columns.status >= 0 ? parseSheetStatus(row[columns.status]) : 'active';
 
     deduped.set(email, {
       email,
       fullName,
-      role,
+      // Google Sheets rows always default to `member`; `editor` is granted explicitly by Admin.
+      role: 'member',
+      positionLabel,
+      isBcn,
       department,
+      cohortClassMajor,
+      school,
       generation,
       status,
     });

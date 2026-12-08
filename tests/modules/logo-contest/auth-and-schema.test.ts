@@ -28,6 +28,7 @@ import {
 import {
   CONTEST_PHASES,
   DEFAULT_CONTEST_SLUG,
+  DEFAULT_SUBMISSION_TITLE,
   LogoContestError,
   MAX_SUBMISSIONS_PER_MEMBER,
   R1_BCN_VOTE_LIMIT,
@@ -256,18 +257,7 @@ describe('logo-contest dual-session auth guards', () => {
   });
 
   describe('assertCanOperateContest', () => {
-    it('allows active BCN, admin-only, and dual-session admin + active member (preserving memberUserId)', () => {
-      const bcnMember = makeMember({
-        userId: '22222222-2222-4222-8222-222222222222',
-        status: 'active',
-        isBcn: true,
-        positionLabel: 'Chủ nhiệm CLB',
-      });
-      const bcnOp = assertCanOperateContest(makeViewer({ member: bcnMember }));
-      expect(bcnOp.actorType).toBe('bcn');
-      expect(bcnOp.actorId).toBe(bcnMember.userId);
-      expect(bcnOp.memberUserId).toBe(bcnMember.userId);
-
+    it('allows admin-only and dual-session admin + active member (preserving memberUserId)', () => {
       const admin = makeAdmin();
       const adminOnlyOp = assertCanOperateContest(makeViewer({ admin }));
       expect(adminOnlyOp.actorType).toBe('admin');
@@ -285,7 +275,7 @@ describe('logo-contest dual-session auth guards', () => {
       expect(dualOp.memberUserId).toBe(activeMember.userId);
     });
 
-    it('rejects unauthenticated (401), active non-BCN member/editor (403), alumni BCN (403), locked BCN (403)', () => {
+    it('rejects unauthenticated (401) and all non-admin members including active BCN (403)', () => {
       try {
         assertCanOperateContest(makeViewer());
         expect.unreachable('Expected 401');
@@ -297,6 +287,14 @@ describe('logo-contest dual-session auth guards', () => {
       const forbidden: LogoContestViewer[] = [
         makeViewer({ member: makeMember({ role: 'member', status: 'active', isBcn: false }) }),
         makeViewer({ member: makeMember({ role: 'editor', status: 'active', isBcn: false }) }),
+        makeViewer({
+          member: makeMember({
+            role: 'member',
+            status: 'active',
+            isBcn: true,
+            positionLabel: 'Chủ nhiệm CLB',
+          }),
+        }),
         makeViewer({ member: makeMember({ role: 'member', status: 'alumni', isBcn: true }) }),
         makeViewer({ member: makeMember({ role: 'member', status: 'locked', isBcn: true }) }),
       ];
@@ -349,6 +347,7 @@ describe('logo-contest dual-session auth guards', () => {
 describe('logo-contest domain constants & Zod schemas', () => {
   it('exposes spec constants and 5 hard screening rules', () => {
     expect(DEFAULT_CONTEST_SLUG).toBe('logo-contest');
+    expect(DEFAULT_SUBMISSION_TITLE).toBe('Phương án dự thi');
     expect(MAX_SUBMISSIONS_PER_MEMBER).toBe(3);
     expect(R1_MEMBER_VOTE_LIMIT).toBe(3);
     expect(R1_BCN_VOTE_LIMIT).toBe(5);

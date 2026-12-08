@@ -27,6 +27,7 @@ export type SupplementStatus = 'pending' | 'submitted' | 'revision_requested';
 export type VoteRound = 'r1' | 'r2' | 'final_tiebreak';
 
 export const DEFAULT_CONTEST_SLUG = 'logo-contest';
+export const DEFAULT_SUBMISSION_TITLE = 'Phương án dự thi';
 export const MAX_SUBMISSIONS_PER_MEMBER = 3;
 export const R1_MEMBER_VOTE_LIMIT = 3;
 export const R1_BCN_VOTE_LIMIT = 5;
@@ -36,7 +37,7 @@ export const TIEBREAK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export const SCREENING_HARD_RULES = [
   'Không phải bài rác / meme / phản cảm.',
-  'Đúng định dạng tỷ lệ 1:1, tối thiểu 1024×1024px, rõ nét.',
+  'Định dạng PNG hoặc JPG rõ nét, không vỡ hình.',
   'Không lỗi chính tả / lỗi font chữ.',
   'Không dính watermark / logo nền tảng tạo ảnh.',
   'Phù hợp bản sắc & định hướng CLB UET AI.',
@@ -226,6 +227,12 @@ export type AuditLogDTO = {
   createdAt: string;
 };
 
+export type ArchivedContestSummary = {
+  slug: string;
+  title: string;
+  publishedAt: string | null;
+};
+
 export type LogoContestWorkspaceDTO = {
   contest: {
     id: string;
@@ -244,6 +251,7 @@ export type LogoContestWorkspaceDTO = {
     publishedAt: string | null;
     finalSnapshot: FinalSnapshotData | null;
   };
+  archivedSeasons: ArchivedContestSummary[];
   viewer: {
     role: 'admin' | 'bcn' | 'member';
     canParticipate: boolean;
@@ -410,5 +418,8 @@ export const phaseActionSchema = z.discriminatedUnion('action', [
       .trim()
       .min(10, 'Lý do phân xử phải có từ 10 đến 500 ký tự')
       .max(500, 'Lý do phân xử phải có từ 10 đến 500 ký tự'),
+  }),
+  z.object({
+    action: z.literal('archive_and_start_new'),
   }),
 ]);

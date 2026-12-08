@@ -21,8 +21,11 @@ function isMissingNotificationsSchemaError(error: { code?: string; message?: str
   if (error.code === '42P01' || error.code === 'PGRST205') {
     return true;
   }
-  const msg = (error.message ?? '').toLowerCase();
-  return msg.includes('portal_notifications') || msg.includes('portal_notification_reads');
+  const msg = error.message ?? '';
+  return (
+    /(does not exist|could not find the table)/i.test(msg) &&
+    /(portal_notifications|portal_notification_reads)/i.test(msg)
+  );
 }
 
 const NOTIFICATION_COLUMNS =

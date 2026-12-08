@@ -1,18 +1,21 @@
 import type { NextResponse } from 'next/server';
-import { resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { assertCanParticipate, resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { MAX_CONTEST_SVG_BYTES } from '@/modules/logo-contest/media';
 import { logoContestService } from '@/modules/logo-contest/service';
 import { LogoContestError } from '@/modules/logo-contest/types';
 import {
+  assertContentLengthWithin,
   getContestSlugFromRequest,
   handleLogoContestApiError,
   jsonNoStore,
   parseFormDataBody,
+  parseJsonBody,
   readUploadedFileBuffer,
   type IdRouteContext,
 } from '../../../_helpers';
 
 /**
- * Uploads the Round 2 finalist's design meaning text and sanitized SVG vector file.
+ * Saves the Round 2 finalist's design meaning description (and optional SVG file if provided).
  */
 export async function POST(
   request: Request,
@@ -22,10 +25,29 @@ export async function POST(
     const { id } = await context.params;
     const slug = getContestSlugFromRequest(request);
     const viewer = await resolveLogoContestViewer();
-    const formData = await parseFormDataBody(request);
+    assertCanParticipate(viewer);
 
-    const meaningEntry = formData.get('meaningText');
-    if (typeof meaningEntry !== 'string' || meaningEntry.trim().length === 0) {
+    const contentType = request.headers.get('content-type') ?? '';
+    let meaningText = '';
+    let svgBuffer: Buffer | null = null;
+
+    if (contentType.includes('application/json')) {
+      const json = (await parseJsonBody(request)) as Record<string, unknown> | null;
+      if (json && typeof json === 'object' && typeof json.meaningText === 'string') {
+        meaningText = json.meaningText;
+      }
+    } else {
+      assertContentLengthWithin(request, MAX_CONTEST_SVG_BYTES);
+      const formData = await parseFormDataBody(request);
+      const meaningEntry = formData.get('meaningText');
+      if (typeof meaningEntry === 'string') {
+        meaningText = meaningEntry;
+      }
+      const svgEntry = formData.get('svg') ?? formData.get('file');
+      svgBuffer = await readUploadedFileBuffer(svgEntry, MAX_CONTEST_SVG_BYTES);
+    }
+
+    if (meaningText.trim().length === 0) {
       throw new LogoContestError(
         'Vui lòng nhập giải thích ý nghĩa thiết kế logo',
         400,
@@ -33,15 +55,9 @@ export async function POST(
       );
     }
 
-    const svgEntry = formData.get('svg') ?? formData.get('file');
-    const svgBuffer = await readUploadedFileBuffer(svgEntry);
-    if (!svgBuffer || svgBuffer.length === 0) {
-      throw new LogoContestError('Vui lòng tải lên tệp vector SVG hợp lệ', 400, 'MISSING_SVG');
-    }
-
     const submission = await logoContestService.submitR2Supplement(slug, viewer, id, {
-      meaningText: meaningEntry,
-      svgBuffer,
+      meaningText,
+      ...(svgBuffer && svgBuffer.length > 0 ? { svgBuffer } : {}),
     });
 
     return jsonNoStore({ ok: true, submission }, 200);

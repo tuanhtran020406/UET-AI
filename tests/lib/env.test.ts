@@ -14,7 +14,7 @@ describe('parseServerEnv', () => {
     });
     expect(env.ADMIN_GATE_PATH).toBe('/system-gate-admin');
     expect(env.ADMIN_GATE_SEGMENT).toBe('system-gate-admin');
-    expect(env.GOOGLE_SHEETS_RANGE).toBe('Sheet1!A:F');
+    expect(env.GOOGLE_SHEETS_RANGE).toBe('Sheet1!A:G');
 
     const normalized = parseServerEnv({
       NEXT_PUBLIC_APP_URL: 'https://uetai.vn',

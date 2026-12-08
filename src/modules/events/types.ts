@@ -67,6 +67,7 @@ export type EventRecord = {
 export type EventSummaryDto = {
   id: string;
   slug: string;
+  href?: string;
   title: string;
   summary: string;
   coverImageUrl: string | null;

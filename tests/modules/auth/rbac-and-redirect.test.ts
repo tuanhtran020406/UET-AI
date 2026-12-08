@@ -4,6 +4,7 @@ const {
   mockSupabaseServer,
   mockSupabaseAdmin,
   mockGetCoreAdminSession,
+  mockClearAdminSessionCookie,
   mockCookiesGet,
 } = vi.hoisted(() => ({
   mockSupabaseServer: {
@@ -17,6 +18,7 @@ const {
     from: vi.fn(),
   },
   mockGetCoreAdminSession: vi.fn(),
+  mockClearAdminSessionCookie: vi.fn(async () => undefined),
   mockCookiesGet: vi.fn(),
 }));
 
@@ -36,6 +38,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 vi.mock('@/modules/admin-auth/session', () => ({
   getCoreAdminSession: mockGetCoreAdminSession,
+  clearAdminSessionCookie: mockClearAdminSessionCookie,
 }));
 
 import { POST as adminSyncPost } from '@/app/api/admin/whitelist/sync/route';
@@ -514,6 +517,7 @@ describe('OAuth callback, live member session, and logout route', () => {
       new Request('https://uet-ai.vn/auth/callback?code=abc&next=//evil.com'),
     );
     expect(update).toHaveBeenCalledWith({ auth_user_id: 'auth-valid' });
+    expect(mockClearAdminSessionCookie).toHaveBeenCalledTimes(1);
     expect(okRes.headers.get('location')).toBe('https://uet-ai.vn/');
   });
 
@@ -548,9 +552,9 @@ describe('OAuth callback, live member session, and logout route', () => {
     expect(res.headers.get('location')).toBe('https://uet-ai.vn/dang-nhap?error=oauth_failed');
   });
 
-  it('POST /api/auth/logout signs out Supabase session and returns { ok: true }', async () => {
+  it('POST /api/auth/logout signs out local Supabase session and returns { ok: true }', async () => {
     const res = await logoutPost();
-    expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledTimes(1);
+    expect(mockSupabaseServer.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
   });

@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { FolderKanban, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { ProjectCard } from '@/components/projects/ProjectCard';
 import { getClubSettings } from '@/modules/club/repository';
-import { safeGetCoreMemberSession } from '@/modules/pages/data';
+import { safeGetCoreMemberSession, safeGetSiteHeaderAdminContext } from '@/modules/pages/data';
 import { PROJECT_CATEGORY_LABELS, toSiteFooterSettings } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
 import { PROJECT_CATEGORIES, type ProjectCategory } from '@/modules/projects/schemas';
@@ -40,7 +40,10 @@ export default async function DuAnPage({
   searchParams: Promise<ProjectsSearchParams>;
 }) {
   const resolved = await searchParams;
-  const member = await safeGetCoreMemberSession();
+  const [member, admin] = await Promise.all([
+    safeGetCoreMemberSession(),
+    safeGetSiteHeaderAdminContext(),
+  ]);
 
   const [settings, allPublished] = await Promise.all([
     getClubSettings(),
@@ -77,21 +80,17 @@ export default async function DuAnPage({
   const hasFilter = Boolean(activeCategory || activeYear !== undefined);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
-      <SiteHeader member={member} />
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <SiteHeader member={member} admin={admin} />
 
-      <main className="flex-1">
-        <section className="border-b border-[#E2E8F0] bg-[#FFFFFF]">
-          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+      <main id="main-content" className="flex-1">
+        <section className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
             <div className="max-w-3xl space-y-3">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--brand-primary)] uppercase">
-                <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sản phẩm & Thành tựu</span>
-              </p>
-              <h1 className="text-3xl font-bold tracking-tight text-[#1E293B] sm:text-4xl">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
                 Dự án, Nghiên cứu & Trò chơi
               </h1>
-              <p className="text-base leading-relaxed text-[#475569]">
+              <p className="text-base leading-relaxed text-[var(--ink-secondary)]">
                 Khám phá các sản phẩm AI ứng dụng, bài báo nghiên cứu, giải thưởng cuộc thi và thư
                 viện trò chơi tương tác do thành viên UET AI phát triển.
               </p>
@@ -103,16 +102,16 @@ export default async function DuAnPage({
           <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
             {/* Conditional Category Tabs + Year Filter */}
             {availableCategories.length > 1 || availableYears.length > 1 ? (
-              <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mb-8 flex flex-col gap-4 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
                 {availableCategories.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {availableCategories.length > 1 ? (
                       <Link
                         href={buildProjectsFilterHref({ year: activeYear })}
-                        className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                           !activeCategory
-                            ? 'bg-[var(--brand-primary)] text-white'
-                            : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                            : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         Tất cả
@@ -127,10 +126,10 @@ export default async function DuAnPage({
                             category,
                             year: undefined,
                           })}
-                          className={`inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium transition-colors ${
+                          className={`inline-flex min-h-[44px] items-center rounded-[6px] px-4 text-sm font-medium transition-colors ${
                             isSelected
-                              ? 'bg-[var(--brand-primary)] text-white'
-                              : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                              : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
                           {PROJECT_CATEGORY_LABELS[category]}
@@ -142,13 +141,13 @@ export default async function DuAnPage({
 
                 {availableYears.length > 1 ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-[#475569]">Năm:</span>
+                    <span className="text-xs font-semibold text-[var(--ink-secondary)]">Năm:</span>
                     <Link
                       href={buildProjectsFilterHref({ category: activeCategory })}
-                      className={`inline-flex min-h-[38px] items-center rounded-lg px-3 text-xs font-medium transition-colors ${
+                      className={`inline-flex min-h-[38px] items-center rounded-[6px] px-3 text-xs font-medium transition-colors ${
                         activeYear === undefined
-                          ? 'bg-[var(--brand-soft)] text-[var(--brand-primary-hover)] ring-1 ring-sky-200'
-                          : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                          ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)] ring-1 ring-[var(--brand-primary)]'
+                          : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
                       Tất cả
@@ -162,10 +161,10 @@ export default async function DuAnPage({
                             category: activeCategory,
                             year: isSelected ? undefined : year,
                           })}
-                          className={`inline-flex min-h-[38px] items-center rounded-lg px-3 text-xs font-medium transition-colors ${
+                          className={`inline-flex min-h-[38px] items-center rounded-[6px] px-3 font-mono text-xs font-medium tabular-nums transition-colors ${
                             isSelected
-                              ? 'bg-[var(--brand-soft)] text-[var(--brand-primary-hover)] ring-1 ring-sky-200'
-                              : 'border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#1E293B]'
+                              ? 'bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)] ring-1 ring-[var(--brand-primary)]'
+                              : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
                           {year}
@@ -176,7 +175,7 @@ export default async function DuAnPage({
                     {hasFilter ? (
                       <Link
                         href="/du-an"
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[var(--brand-primary)] hover:bg-[var(--brand-soft)]"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-[6px] px-2.5 text-xs font-semibold text-[var(--brand-teal)] hover:bg-[var(--brand-teal-soft)]"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Đặt lại</span>
@@ -188,26 +187,34 @@ export default async function DuAnPage({
             ) : null}
 
             {filteredProjects.length > 0 ? (
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {filteredProjects.map((project) => (
                   <ProjectCard key={project.id} project={project} />
                 ))}
               </div>
             ) : (
-              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center">
-                <p className="text-sm text-[#475569]">
+              <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+                <p className="text-sm text-[var(--ink-secondary)]">
                   Không tìm thấy dự án nào phù hợp với bộ lọc đã chọn.
                 </p>
                 <Link
                   href="/du-an"
-                  className="mt-3 inline-flex min-h-[44px] items-center rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                  className="mt-4 inline-flex min-h-[44px] items-center rounded-[6px] bg-[var(--brand-primary)] px-4 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                 >
                   Xem tất cả dự án
                 </Link>
               </div>
             )}
           </section>
-        ) : null}
+        ) : (
+          <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+            <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+              <p className="text-sm text-[var(--ink-secondary)]">
+                Hiện chưa có dự án hoặc sản phẩm nào được công bố.
+              </p>
+            </div>
+          </section>
+        )}
       </main>
 
       <SiteFooter settings={toSiteFooterSettings(settings)} />

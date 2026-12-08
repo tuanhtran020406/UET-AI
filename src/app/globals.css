@@ -1,40 +1,211 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  --bg-primary: #FFFFFF;
-  --bg-surface: #F8FAFC;
-  --ink-primary: #1E293B;
-  --ink-muted: #475569;
-  --border-subtle: #E2E8F0;
-  --brand-primary: #0284C7;
-  --brand-primary-hover: #0369A1;
-  --brand-soft: #E0F2FE;
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2F0EA;
+  --ink-primary: #111827;
+  --ink-secondary: #4B5563;
+  --ink-tertiary: #59606B;
+  --border-hairline: #E5E2DC;
+  --border-strong: #CBC6BC;
+
+  --brand-primary: #1E3A5F;
+  --brand-primary-hover: #152A45;
+  --brand-on-primary: #FFFFFF;
+  --brand-primary-ink: #1E3A5F;
+  --brand-primary-soft: #EAF0F6;
+
+  --brand-teal: #0E7490;
+  --brand-teal-hover: #0B5C73;
+  --brand-on-teal: #FFFFFF;
+  --brand-teal-soft: #E6F4F7;
+
+  --accent-gold: #9A5B04;
+  --accent-gold-ink: #7C4700;
+  --accent-gold-soft: #FEF6E4;
+
+  --status-success: #15803D;
+  --status-success-soft: #ECFDF3;
+  --status-warning: #B45309;
+  --status-warning-soft: #FEF3C7;
+  --status-danger: #B91C1C;
+  --status-danger-soft: #FEF2F2;
+  --status-danger-badge-bg: #B91C1C;
+  --status-danger-badge-ink: #FFFFFF;
+
+  --ring-focus: #0E7490;
+  --shadow-card-hover: 0 8px 24px -12px rgba(17, 24, 39, 0.12);
+  --shadow-popover: 0 18px 40px -16px rgba(17, 24, 39, 0.18);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-canvas: #121110;
+  --bg-surface: #1A1917;
+  --bg-subtle: #23211E;
+  --ink-primary: #F2EFE9;
+  --ink-secondary: #B5AFA6;
+  --ink-tertiary: #8F897F;
+  --border-hairline: #2F2D29;
+  --border-strong: #46433D;
+
+  --brand-primary: #33557D;
+  --brand-primary-hover: #3F6796;
+  --brand-on-primary: #FFFFFF;
+  --brand-primary-ink: #A3C1E0;
+  --brand-primary-soft: #1F2833;
+
+  --brand-teal: #7BA7BC;
+  --brand-teal-hover: #99BFD1;
+  --brand-on-teal: #121110;
+  --brand-teal-soft: #1B252A;
+
+  --accent-gold: #D9A959;
+  --accent-gold-ink: #EBD09B;
+  --accent-gold-soft: #292114;
+
+  --status-success: #68B884;
+  --status-success-soft: #16261C;
+  --status-warning: #DDA44B;
+  --status-warning-soft: #292013;
+  --status-danger: #E07070;
+  --status-danger-soft: #2B1718;
+  --status-danger-badge-bg: #C53030;
+  --status-danger-badge-ink: #FFFFFF;
+
+  --ring-focus: #8FB8CC;
+  --shadow-card-hover: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
+  --shadow-popover: 0 20px 44px -14px rgba(0, 0, 0, 0.72);
 }
 
 @theme inline {
-  --color-bg-primary: var(--bg-primary);
+  --color-bg-canvas: var(--bg-canvas);
   --color-bg-surface: var(--bg-surface);
+  --color-bg-subtle: var(--bg-subtle);
   --color-ink-primary: var(--ink-primary);
-  --color-ink-muted: var(--ink-muted);
-  --color-border-subtle: var(--border-subtle);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-border-hairline: var(--border-hairline);
+  --color-border-strong: var(--border-strong);
   --color-brand-primary: var(--brand-primary);
   --color-brand-primary-hover: var(--brand-primary-hover);
-  --color-brand-soft: var(--brand-soft);
-  --font-sans: var(--font-inter), var(--font-be-vietnam-pro), ui-sans-serif, system-ui, sans-serif;
+  --color-brand-primary-soft: var(--brand-primary-soft);
+  --color-brand-teal: var(--brand-teal);
+  --color-brand-teal-soft: var(--brand-teal-soft);
+  --color-accent-gold: var(--accent-gold);
+  --color-accent-gold-soft: var(--accent-gold-soft);
+
+  --font-sans: var(--font-plus-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
 
 html {
   color-scheme: light;
+  scroll-padding-top: 84px;
 }
 
 body {
-  background-color: var(--bg-primary);
+  background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
   overflow-x: hidden;
+  caret-color: var(--brand-teal);
+}
+
+::selection {
+  background-color: var(--brand-teal-soft);
+  color: var(--ink-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 2px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+/* Subtle themed scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+
+/* Dual-theme Shiki syntax highlighting & KaTeX dark mode support */
+.shiki {
+  background-color: transparent !important;
+}
+
+[data-theme="dark"] .shiki,
+[data-theme="dark"] .shiki span {
+  color: var(--shiki-dark) !important;
+  background-color: transparent !important;
+}
+
+.katex {
+  color: var(--ink-primary);
 }
 
 .reading-column {
-  max-width: 720px;
+  max-width: 740px;
+}
+
+/* Neutral artwork inspection stages for Logo Contest submissions */
+.artwork-stage-light {
+  background-color: #F5F4F0;
+}
+
+.artwork-stage-dark {
+  background-color: #11161F;
+}
+
+.artwork-stage-checker {
+  background-color: #EAE8E1;
+  background-image:
+    linear-gradient(45deg, #D8D5CC 25%, transparent 25%),
+    linear-gradient(-45deg, #D8D5CC 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #D8D5CC 75%),
+    linear-gradient(-45deg, transparent 75%, #D8D5CC 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+  *:not(.animate-spin),
+  *:not(.animate-spin)::before,
+  *:not(.animate-spin)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .animate-spin {
+    animation-duration: 1.8s !important;
+  }
 }

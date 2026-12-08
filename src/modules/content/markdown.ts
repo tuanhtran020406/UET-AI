@@ -22,7 +22,10 @@ export type RenderedMarkdown = {
   headings: TocHeading[];
 };
 
-const SHIKI_THEME = 'github-light';
+const SHIKI_THEMES = {
+  light: 'github-light',
+  dark: 'github-dark-dimmed',
+} as const;
 
 const KATEX_MATHML_TAGS = [
   'math',
@@ -197,7 +200,11 @@ function extractLanguageFromCode(codeElement: Element): string {
 
 async function highlightCodeBlock(code: string, lang: string): Promise<Element | null> {
   try {
-    const hast = await codeToHast(code, { lang, theme: SHIKI_THEME });
+    const hast = await codeToHast(code, {
+      lang,
+      themes: SHIKI_THEMES,
+      defaultColor: 'light',
+    });
     const firstChild = hast.children[0];
     return firstChild && isElement(firstChild) ? firstChild : null;
   } catch {
@@ -205,7 +212,11 @@ async function highlightCodeBlock(code: string, lang: string): Promise<Element |
       return null;
     }
     try {
-      const fallbackHast = await codeToHast(code, { lang: 'text', theme: SHIKI_THEME });
+      const fallbackHast = await codeToHast(code, {
+        lang: 'text',
+        themes: SHIKI_THEMES,
+        defaultColor: 'light',
+      });
       const firstChild = fallbackHast.children[0];
       return firstChild && isElement(firstChild) ? firstChild : null;
     } catch {

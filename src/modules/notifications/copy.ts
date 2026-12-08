@@ -103,25 +103,6 @@ export function buildClubIntroUpdatedNotification(now: Date = new Date()): EmitN
 }
 
 /**
- * Builds natural-language notification when an active org member is added to the Club Introduction.
- */
-export function buildOrgMemberAddedNotification(input: {
-  id: string;
-  fullName: string;
-  roleTitle: string;
-}): EmitNotificationInput {
-  return {
-    scope: 'public',
-    category: 'club_intro',
-    title: 'Cập nhật đội ngũ CLB UET AI',
-    body: `Thông tin nhân sự CLB vừa có cập nhật mới (${input.fullName} — ${input.roleTitle}). Ghé trang Giới thiệu để xem nhé!`,
-    href: '/gioi-thieu',
-    dedupeKey: `org_member:created:${input.id}`,
-    metadata: { orgMemberId: input.id },
-  };
-}
-
-/**
  * Builds broadcast notification for Logo Contest lifecycle phase transitions.
  */
 export function buildContestPhaseNotification(input: {
@@ -138,7 +119,7 @@ export function buildContestPhaseNotification(input: {
         scope: 'active_members',
         category: 'logo_contest',
         title: 'Cổng nộp bài Cuộc thi Logo đã mở!',
-        body: `«${input.contestTitle}» chính thức nhận bài dự thi Vòng 1 (tối đa 3 phương án 1:1). Gửi tác phẩm của bạn ngay nhé!`,
+        body: `«${input.contestTitle}» chính thức nhận bài dự thi Vòng 1 (tối đa 3 phương án PNG/JPG). Gửi tác phẩm của bạn ngay nhé!`,
         href,
         dedupeKey: `logo_contest:phase:${input.contestId}:r1_submission`,
         metadata: baseMeta,
@@ -158,7 +139,7 @@ export function buildContestPhaseNotification(input: {
         scope: 'active_members',
         category: 'logo_contest',
         title: 'Đã có danh sách Top lọt vào Chung kết Vòng 2!',
-        body: 'Vòng 1 đã khép lại. Các tác giả lọt Top hãy nộp bổ sung ý nghĩa thiết kế và file .svg đúng hạn nhé!',
+        body: 'Vòng 1 đã khép lại. Các tác giả lọt Top hãy nộp bổ sung mô tả ý nghĩa thiết kế logo đúng hạn nhé!',
         href,
         dedupeKey: `logo_contest:phase:${input.contestId}:r2_supplement`,
         metadata: baseMeta,
@@ -285,7 +266,7 @@ export function buildFinalistSelectedNotification(input: {
     recipientMemberId: input.recipientMemberId,
     category: 'logo_contest',
     title: 'Chúc mừng! Bài thi của bạn đã lọt Top Vòng 2!',
-    body: `Phương án «${input.submissionTitle}»${codeLabel} đã vào Chung kết Vòng 2. Hãy nộp bổ sung ý nghĩa thiết kế và file .svg đúng hạn nhé!`,
+    body: `Phương án «${input.submissionTitle}»${codeLabel} đã vào Chung kết Vòng 2. Hãy nộp bổ sung mô tả ý nghĩa thiết kế logo đúng hạn nhé!`,
     href: '/events/logo-contest',
     dedupeKey: `logo_contest:finalist:${input.contestId}:${input.submissionId}`,
     metadata: { contestId: input.contestId, submissionId: input.submissionId },
@@ -329,8 +310,8 @@ export function buildOverdueDisqualifiedNotification(input: {
     scope: 'personal',
     recipientMemberId: input.recipientMemberId,
     category: 'logo_contest',
-    title: 'Phương án của bạn bị loại do quá hạn bổ sung SVG',
-    body: `Do quá thời hạn nộp hồ sơ bổ sung Vòng 2, phương án «${input.submissionTitle}»${codeLabel} đã bị loại khỏi danh sách Chung kết.`,
+    title: 'Phương án của bạn bị loại do quá hạn bổ sung mô tả Vòng 2',
+    body: `Do quá thời hạn nộp bổ sung mô tả ý nghĩa logo Vòng 2, phương án «${input.submissionTitle}»${codeLabel} đã bị loại khỏi danh sách Chung kết.`,
     href: '/events/logo-contest',
     dedupeKey: `logo_contest:disqualified:${input.submissionId}`,
     metadata: { submissionId: input.submissionId },
@@ -352,7 +333,7 @@ export function buildReservePromotedNotification(input: {
     recipientMemberId: input.recipientMemberId,
     category: 'logo_contest',
     title: 'Tin vui! Phương án dự bị của bạn đã được đôn lên Vòng 2!',
-    body: `Phương án «${input.submissionTitle}»${codeLabel} vừa được đôn vào Top Chung kết Vòng 2. Hãy vào nộp bổ sung ý nghĩa và file .svg ngay nhé!`,
+    body: `Phương án «${input.submissionTitle}»${codeLabel} vừa được đôn vào Top Chung kết Vòng 2. Hãy vào nộp bổ sung mô tả ý nghĩa thiết kế logo ngay nhé!`,
     href: '/events/logo-contest',
     dedupeKey: `logo_contest:promoted:${input.submissionId}`,
     metadata: { submissionId: input.submissionId },

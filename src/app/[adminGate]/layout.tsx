@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { isMatchingAdminGateSegment } from '@/modules/admin-portal/gate';
 
 export const dynamic = 'force-dynamic';
@@ -22,5 +23,12 @@ export default async function AdminGateLayout({
     notFound();
   }
 
-  return <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B]">{children}</div>;
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <div className="fixed right-4 bottom-4 z-40">
+        <ThemeToggle className="shadow-[var(--shadow-popover)]" />
+      </div>
+      {children}
+    </div>
+  );
 }

@@ -21,47 +21,56 @@ export const PHASE_META: Record<
 > = {
   draft: {
     label: 'Chuẩn bị mở cổng',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    badgeClass:
+      'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-hairline)]',
     description: 'Ban Tổ chức đang hoàn thiện thể lệ và chuẩn bị mở cổng nhận bài.',
   },
   r1_submission: {
     label: 'Vòng 1: Nộp & Sơ loại',
-    badgeClass: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
-    description: 'Thành viên gửi tối đa 3 phương án 1:1 (PNG/JPG ≥ 1024px); BCN duyệt sơ loại.',
+    badgeClass:
+      'bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)] border-[var(--border-strong)]',
+    description: 'Thành viên gửi tối đa 3 phương án (PNG/JPG tối đa 10MB); Admin duyệt sơ loại.',
   },
   r1_voting: {
     label: 'Vòng 1: Bình chọn ẩn danh',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    badgeClass:
+      'bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30',
     description: 'Bình chọn ẩn danh trên các phương án đã qua sơ loại để chọn Top vào Vòng 2.',
   },
   r1_tiebreak: {
     label: 'Phân xử đồng phiếu Vòng 1',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeClass:
+      'bg-[var(--status-warning-soft)] text-[var(--status-warning)] border-[var(--status-warning)]/30',
     description: 'BCN/Admin đang phân xử các phương án đồng phiếu ở ranh giới vào Vòng 2.',
   },
   r2_supplement: {
-    label: 'Vòng 2: Bổ sung SVG & Ý nghĩa',
-    badgeClass: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
-    description: 'Các phương án Top Vòng 2 nộp file vector SVG và phần giải thích ý nghĩa.',
+    label: 'Vòng 2: Bổ sung mô tả logo',
+    badgeClass:
+      'bg-[var(--brand-teal-soft)] text-[var(--brand-teal)] border-[var(--brand-teal)]/30',
+    description: 'Các phương án Top Vòng 2 nộp phần giải thích ý nghĩa thiết kế logo.',
   },
   r2_voting: {
     label: 'Vòng 2: Chung kết & Chấm điểm',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    badgeClass:
+      'bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30',
     description: 'Thành viên bình chọn (70%) và Ban Chủ nhiệm chấm điểm chuyên môn (30%).',
   },
   r2_locked: {
     label: 'Đã khóa sổ Vòng 2',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeClass:
+      'bg-[var(--status-warning-soft)] text-[var(--status-warning)] border-[var(--status-warning)]/30',
     description: 'Cổng bình chọn Vòng 2 đã đóng, đang tổng hợp và kiểm tra kết quả.',
   },
   final_tiebreak: {
     label: 'Vòng phụ Tie-break 24 giờ',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    badgeClass:
+      'bg-[var(--status-danger-soft)] text-[var(--status-danger)] border-[var(--status-danger)]/30',
     description: 'Bình chọn phân định Quán quân giữa các phương án đồng điểm dẫn đầu.',
   },
   published: {
     label: 'Đã công bố kết quả',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    badgeClass:
+      'bg-[var(--accent-gold-soft)] text-[var(--accent-gold-ink)] border-[var(--accent-gold)]/30',
     description: 'Kết quả chính thức và hồ sơ lưu trữ cuộc thi đã được công bố.',
   },
 };
@@ -69,7 +78,7 @@ export const PHASE_META: Record<
 export const CONTEST_STEPPER_STAGES = [
   { key: 's1', label: '1. Nộp & Duyệt' },
   { key: 's2', label: '2. Vote Vòng 1' },
-  { key: 's3', label: '3. Bổ sung SVG' },
+  { key: 's3', label: '3. Bổ sung mô tả' },
   { key: 's4', label: '4. Chung kết Vòng 2' },
   { key: 's5', label: '5. Công bố' },
 ] as const;
@@ -99,15 +108,18 @@ export const SCREENING_STATUS_META: Record<
 > = {
   pending: {
     label: 'Chờ duyệt',
-    className: 'bg-amber-50 text-amber-800 border-amber-200',
+    className:
+      'bg-[var(--status-warning-soft)] text-[var(--status-warning)] border-[var(--status-warning)]/30',
   },
   approved: {
     label: 'Đã duyệt',
-    className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    className:
+      'bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30',
   },
   rejected: {
     label: 'Bị từ chối',
-    className: 'bg-red-50 text-red-700 border-red-200',
+    className:
+      'bg-[var(--status-danger-soft)] text-[var(--status-danger)] border-[var(--status-danger)]/30',
   },
 };
 
@@ -117,15 +129,18 @@ export const SUPPLEMENT_STATUS_META: Record<
 > = {
   pending: {
     label: 'Chưa nộp',
-    className: 'bg-slate-100 text-slate-700 border-slate-200',
+    className:
+      'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-hairline)]',
   },
   submitted: {
     label: 'Đã nộp',
-    className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    className:
+      'bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30',
   },
   revision_requested: {
     label: 'Cần nộp lại',
-    className: 'bg-amber-50 text-amber-800 border-amber-200',
+    className:
+      'bg-[var(--status-warning-soft)] text-[var(--status-warning)] border-[var(--status-warning)]/30',
   },
 };
 

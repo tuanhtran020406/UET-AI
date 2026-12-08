@@ -9,7 +9,8 @@ type BentoCardProps = {
 };
 
 /**
- * Shared Bento Grid card container for Light Mode showcase sections.
+ * Shared Editorial Monograph card container supporting Light & Dark modes.
+ * Flat by default with 1px hairline border; lifts subtly on hover when interactive.
  */
 export function BentoCard({
   children,
@@ -18,14 +19,14 @@ export function BentoCard({
   hoverable = true,
   as: Component = 'div',
 }: BentoCardProps) {
-  const surfaceClass = surface === 'muted' ? 'bg-[#F8FAFC]' : 'bg-[#FFFFFF]';
+  const surfaceClass = surface === 'muted' ? 'bg-[var(--bg-subtle)]' : 'bg-[var(--bg-surface)]';
   const hoverClass = hoverable
-    ? 'transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-[0_10px_28px_-14px_rgba(2,132,199,0.28)]'
+    ? 'transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]'
     : '';
 
   return (
     <Component
-      className={`rounded-2xl border border-slate-200 ${surfaceClass} ${hoverClass} ${className}`.trim()}
+      className={`rounded-[10px] border border-[var(--border-hairline)] ${surfaceClass} ${hoverClass} ${className}`.trim()}
     >
       {children}
     </Component>

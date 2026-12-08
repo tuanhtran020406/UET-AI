@@ -78,7 +78,10 @@ function makeExistingMember(
     statusOverride: false,
     isBcn: false,
     positionLabel: null,
-    department: 'Kỹ thuật',
+    positionOverride: false,
+    department: 'Ban Thành Viên · Tiểu ban Chuyên môn',
+    cohortClassMajor: null,
+    school: null,
     generation: 'K68',
     ...overrides,
   };
@@ -111,9 +114,12 @@ function createMemorySyncDeps(
         roleOverride: false,
         status: item.status,
         statusOverride: false,
-        isBcn: false,
-        positionLabel: null,
+        isBcn: item.isBcn,
+        positionLabel: item.positionLabel,
+        positionOverride: false,
         department: item.department,
+        cohortClassMajor: item.cohortClassMajor,
+        school: item.school,
         generation: item.generation,
       });
     }
@@ -126,7 +132,15 @@ function createMemorySyncDeps(
     }
     target.fullName = update.fullName;
     target.department = update.department;
+    target.cohortClassMajor = update.cohortClassMajor;
+    target.school = update.school;
     target.generation = update.generation;
+    if (update.positionLabel !== undefined) {
+      target.positionLabel = update.positionLabel;
+    }
+    if (update.isBcn !== undefined) {
+      target.isBcn = update.isBcn;
+    }
     if (update.role !== undefined) {
       target.role = update.role;
     }
@@ -176,16 +190,105 @@ function createMemorySyncDeps(
 }
 
 describe('parseWhitelistRows', () => {
-  it('maps Vietnamese headers, normalizes emails, maps statuses, downgrades Admin, skips invalid rows, and deduplicates (last row wins)', () => {
+  it('parses the 7-column sheet (STT, EMAIL, HỌ VÀ TÊN, CHỨC VỤ, BAN, LỚP, TRƯỜNG), defaults role to member, infers isBcn, and normalizes departments', () => {
+    const rows = [
+      ['STT', 'EMAIL', 'HỌ VÀ TÊN', 'CHỨC VỤ', 'BAN', 'LỚP', 'TRƯỜNG'],
+      ['1', '  President@VNU.EDU.VN ', 'Nguyễn Chủ Nhiệm', 'Chủ nhiệm', 'Ban Chủ Nhiệm', 'K67-AI1', 'ĐH Công nghệ - ĐHQGHN'],
+      ['2', 'vice@vnu.edu.vn', 'Trần Phó CN', 'Phó Chủ nhiệm', 'Ban Truyền Thông', 'K68-CS1', 'UET'],
+      ['3', 'media@vnu.edu.vn', 'Lê Truyền Thông', 'Trưởng ban', 'TT', 'K68-IT2', 'UET'],
+      ['4', 'deputy@vnu.edu.vn', 'Hoàng Phó Ban', 'Phó ban', 'Ban Thành Viên', 'K68-IT1', 'UET'],
+      ['5', 'ctv@vnu.edu.vn', 'Vũ CTV', 'CTV', 'Ban Truyền Thông', 'K69-CS1', 'UET'],
+      ['6', 'member@vnu.edu.vn', 'Phạm Thành Viên', 'Thành viên', 'Tiểu ban Chuyên môn', 'K69-AI2', 'UET'],
+      ['7', '   ', 'Blank Email', 'Thành viên', 'TV', 'K69', 'UET'],
+      ['8', 'not-an-email', 'Invalid Email', 'Thành viên', 'TV', 'K69', 'UET'],
+      ['9', 'member@vnu.edu.vn', 'Phạm Thành Viên (Updated)', 'Thành viên', 'tv', 'K69-AI2', 'ĐH Công nghệ'],
+    ];
+
+    const parsed = parseWhitelistRows(rows);
+
+    expect(parsed).toEqual([
+      {
+        email: 'president@vnu.edu.vn',
+        fullName: 'Nguyễn Chủ Nhiệm',
+        role: 'member',
+        positionLabel: 'Chủ nhiệm',
+        isBcn: true,
+        department: 'Ban Chủ Nhiệm',
+        cohortClassMajor: 'K67-AI1',
+        school: 'ĐH Công nghệ - ĐHQGHN',
+        generation: null,
+        status: 'active',
+      },
+      {
+        email: 'vice@vnu.edu.vn',
+        fullName: 'Trần Phó CN',
+        role: 'member',
+        positionLabel: 'Phó Chủ nhiệm',
+        isBcn: true,
+        department: 'Ban Truyền Thông',
+        cohortClassMajor: 'K68-CS1',
+        school: 'UET',
+        generation: null,
+        status: 'active',
+      },
+      {
+        email: 'media@vnu.edu.vn',
+        fullName: 'Lê Truyền Thông',
+        role: 'member',
+        positionLabel: 'Trưởng ban',
+        isBcn: true,
+        department: 'Ban Truyền Thông',
+        cohortClassMajor: 'K68-IT2',
+        school: 'UET',
+        generation: null,
+        status: 'active',
+      },
+      {
+        email: 'deputy@vnu.edu.vn',
+        fullName: 'Hoàng Phó Ban',
+        role: 'member',
+        positionLabel: 'Phó ban',
+        isBcn: true,
+        department: 'Ban Thành Viên',
+        cohortClassMajor: 'K68-IT1',
+        school: 'UET',
+        generation: null,
+        status: 'active',
+      },
+      {
+        email: 'ctv@vnu.edu.vn',
+        fullName: 'Vũ CTV',
+        role: 'member',
+        positionLabel: 'CTV',
+        isBcn: false,
+        department: 'Ban Truyền Thông',
+        cohortClassMajor: 'K69-CS1',
+        school: 'UET',
+        generation: null,
+        status: 'active',
+      },
+      {
+        email: 'member@vnu.edu.vn',
+        fullName: 'Phạm Thành Viên (Updated)',
+        role: 'member',
+        positionLabel: 'Thành viên',
+        isBcn: false,
+        department: 'Ban Thành Viên',
+        cohortClassMajor: 'K69-AI2',
+        school: 'ĐH Công nghệ',
+        generation: null,
+        status: 'active',
+      },
+    ]);
+  });
+
+  it('always forces role = member even on legacy sheets with Vai trò/Role and maps legacy statuses', () => {
     const rows = [
       ['Email', 'Họ tên', 'Vai trò', 'Ban', 'Khóa/Gen', 'Trạng thái'],
-      ['  Alice@VNU.EDU.VN ', 'Nguyễn Thị Alice', 'Editor', 'Truyền thông', 'K68', 'Hoạt động'],
+      ['alice@vnu.edu.vn', 'Nguyễn Thị Alice', 'Editor', 'Truyền thông', 'K68', 'Hoạt động'],
       ['bob@vnu.edu.vn', 'Trần Văn Bob', 'Admin', 'Kỹ thuật', 'K67', 'Hoạt động'],
       ['charlie@vnu.edu.vn', 'Lê Charlie', 'Member', 'Nghiên cứu', 'K66', 'Cựu thành viên'],
       ['dave@vnu.edu.vn', 'Phạm Dave', '', 'Sự kiện', 'K65', 'Đã rời'],
-      ['   ', 'Blank Email', 'Member', 'Kỹ thuật', 'K68', 'Hoạt động'],
-      ['not-an-email', 'Invalid Email', 'Member', 'Kỹ thuật', 'K68', 'Hoạt động'],
-      ['alice@vnu.edu.vn', 'Nguyễn Thị Alice (Updated)', 'Member', 'Nghiên cứu', 'Gen 6', 'Hoạt động'],
     ];
 
     const parsed = parseWhitelistRows(rows);
@@ -193,17 +296,25 @@ describe('parseWhitelistRows', () => {
     expect(parsed).toEqual([
       {
         email: 'alice@vnu.edu.vn',
-        fullName: 'Nguyễn Thị Alice (Updated)',
+        fullName: 'Nguyễn Thị Alice',
         role: 'member',
-        department: 'Nghiên cứu',
-        generation: 'Gen 6',
+        positionLabel: null,
+        isBcn: false,
+        department: 'Ban Truyền Thông',
+        cohortClassMajor: null,
+        school: null,
+        generation: 'K68',
         status: 'active',
       },
       {
         email: 'bob@vnu.edu.vn',
         fullName: 'Trần Văn Bob',
         role: 'member',
-        department: 'Kỹ thuật',
+        positionLabel: null,
+        isBcn: false,
+        department: 'Ban Thành Viên · Tiểu ban Chuyên môn',
+        cohortClassMajor: null,
+        school: null,
         generation: 'K67',
         status: 'active',
       },
@@ -211,7 +322,11 @@ describe('parseWhitelistRows', () => {
         email: 'charlie@vnu.edu.vn',
         fullName: 'Lê Charlie',
         role: 'member',
+        positionLabel: null,
+        isBcn: false,
         department: 'Nghiên cứu',
+        cohortClassMajor: null,
+        school: null,
         generation: 'K66',
         status: 'alumni',
       },
@@ -219,7 +334,11 @@ describe('parseWhitelistRows', () => {
         email: 'dave@vnu.edu.vn',
         fullName: 'Phạm Dave',
         role: 'member',
-        department: 'Sự kiện',
+        positionLabel: null,
+        isBcn: false,
+        department: 'Ban Thành Viên · Tiểu ban Tổ chức Sự kiện',
+        cohortClassMajor: null,
+        school: null,
         generation: 'K65',
         status: 'alumni',
       },
@@ -234,7 +353,7 @@ describe('parseWhitelistRows', () => {
 });
 
 describe('syncWhitelist', () => {
-  it('inserts new members, updates profile fields, honors role_override/status_override/locked, and soft-locks missing active members', async () => {
+  it('inserts new members as member role, updates profile/position fields, honors role_override/status_override/position_override/locked, and moves missing active members to alumni', async () => {
     const initialMembers: ExistingMemberSyncRecord[] = [
       makeExistingMember({
         id: 'm-role-override',
@@ -244,6 +363,7 @@ describe('syncWhitelist', () => {
         roleOverride: true,
         isBcn: true,
         positionLabel: 'Chủ nhiệm CLB',
+        positionOverride: true,
         status: 'active',
         statusOverride: false,
       }),
@@ -282,11 +402,11 @@ describe('syncWhitelist', () => {
     ];
 
     const sheetRows = [
-      ['Email', 'Họ tên', 'Vai trò', 'Ban', 'Khóa/Gen', 'Trạng thái'],
-      ['bcn@vnu.edu.vn', 'New BCN Name', 'Member', 'Ban Chủ nhiệm', 'K66', 'Hoạt động'],
-      ['override-alumni@vnu.edu.vn', 'Override Alumni New', 'Editor', 'Kỹ thuật', 'K67', 'Hoạt động'],
-      ['locked@vnu.edu.vn', 'Locked User New', 'Editor', 'Kỹ thuật', 'K67', 'Hoạt động'],
-      ['newbie@vnu.edu.vn', 'Thành viên Mới', 'Editor', 'Truyền thông', 'K69', 'Hoạt động'],
+      ['STT', 'EMAIL', 'HỌ VÀ TÊN', 'CHỨC VỤ', 'BAN', 'LỚP', 'TRƯỜNG'],
+      ['1', 'bcn@vnu.edu.vn', 'New BCN Name', 'Thành viên', 'Ban Thành Viên', 'K66-AI1', 'UET'],
+      ['2', 'override-alumni@vnu.edu.vn', 'Override Alumni New', 'Trưởng ban', 'Ban Truyền Thông', 'K67-CS1', 'UET'],
+      ['3', 'locked@vnu.edu.vn', 'Locked User New', 'Thành viên', 'Ban Thành Viên', 'K67-CS2', 'UET'],
+      ['4', 'newbie@vnu.edu.vn', 'Thành viên Mới', 'Chủ nhiệm', 'Ban Truyền Thông', 'K69-AI1', 'ĐH Công nghệ'],
     ];
 
     const { deps, members, logs } = createMemorySyncDeps(initialMembers, sheetRows);
@@ -306,34 +426,38 @@ describe('syncWhitelist', () => {
       errorMessage: null,
     });
 
-    // Preserves role, isBcn, and positionLabel when roleOverride = true
+    // Preserves role, isBcn, and positionLabel when roleOverride = true and positionOverride = true
     const bcn = members.find((m) => m.email === 'bcn@vnu.edu.vn');
     expect(bcn).toMatchObject({
       fullName: 'New BCN Name',
-      department: 'Ban Chủ nhiệm',
-      generation: 'K66',
+      department: 'Ban Thành Viên',
+      cohortClassMajor: 'K66-AI1',
+      school: 'UET',
       role: 'editor',
       isBcn: true,
       positionLabel: 'Chủ nhiệm CLB',
       status: 'active',
     });
 
-    // Preserves status when statusOverride = true, while updating role when roleOverride = false
+    // Preserves status when statusOverride = true, keeps role = member, and syncs positionLabel + isBcn
     const overrideAlumni = members.find((m) => m.email === 'override-alumni@vnu.edu.vn');
     expect(overrideAlumni).toMatchObject({
       fullName: 'Override Alumni New',
-      role: 'editor',
+      role: 'member',
+      positionLabel: 'Trưởng ban',
+      isBcn: true,
+      department: 'Ban Truyền Thông',
       status: 'alumni',
     });
 
-    // Preserves status === 'locked' even if Sheet says Hoạt động
+    // Preserves status === 'locked' even when present in Sheet
     const locked = members.find((m) => m.email === 'locked@vnu.edu.vn');
     expect(locked).toMatchObject({
       fullName: 'Locked User New',
       status: 'locked',
     });
 
-    // Soft-locks missing active member (statusOverride = false) without deleting row
+    // Moves missing active member (statusOverride = false) to alumni without deleting row
     const missingActive = members.find((m) => m.email === 'missing-active@vnu.edu.vn');
     expect(missingActive).toBeDefined();
     expect(missingActive?.status).toBe('alumni');
@@ -342,14 +466,17 @@ describe('syncWhitelist', () => {
     const missingOverride = members.find((m) => m.email === 'missing-override@vnu.edu.vn');
     expect(missingOverride?.status).toBe('active');
 
-    // Inserts new member
+    // Inserts new member with default role = member and auto-inferred isBcn = true
     const newbie = members.find((m) => m.email === 'newbie@vnu.edu.vn');
     expect(newbie).toMatchObject({
       fullName: 'Thành viên Mới',
-      role: 'editor',
+      role: 'member',
+      isBcn: true,
+      positionLabel: 'Chủ nhiệm',
       status: 'active',
-      department: 'Truyền thông',
-      generation: 'K69',
+      department: 'Ban Truyền Thông',
+      cohortClassMajor: 'K69-AI1',
+      school: 'ĐH Công nghệ',
     });
 
     expect(logs).toEqual([
@@ -375,7 +502,7 @@ describe('syncWhitelist', () => {
         roleOverride: false,
         status: 'active',
         statusOverride: false,
-        department: 'Kỹ thuật',
+        department: 'Ban Thành Viên · Tiểu ban Chuyên môn',
         generation: 'K68',
       }),
       makeExistingMember({
@@ -386,7 +513,7 @@ describe('syncWhitelist', () => {
         roleOverride: true,
         status: 'locked',
         statusOverride: false,
-        department: 'Truyền thông',
+        department: 'Ban Truyền Thông',
         generation: 'K67',
       }),
     ];
@@ -575,7 +702,13 @@ describe('whitelist sync API routes', () => {
       from: vi.fn((table: string) => {
         if (table === 'members') {
           return {
-            select: vi.fn().mockResolvedValue({ data: existingMembers, error: null }),
+            select: vi.fn(() => {
+              const chain = {
+                order: vi.fn(() => chain),
+                range: vi.fn(async () => ({ data: existingMembers, error: null })),
+              };
+              return chain;
+            }),
             insert: vi.fn(async (rows: Array<Record<string, unknown>>) => {
               memberInserts.push(...rows);
               return { error: null };

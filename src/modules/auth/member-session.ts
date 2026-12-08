@@ -5,9 +5,12 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import {
   WHITELIST_REJECT_MESSAGE,
+  parsePendingMemberProfile,
   type CoreMemberSession,
   type MemberRole,
   type MemberStatus,
+  type PendingMemberProfile,
+  type ProfileReviewStatus,
 } from '@/modules/auth/types';
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -112,6 +115,14 @@ export type MemberWhitelistRecord = {
   status: MemberStatus;
   isBcn: boolean;
   positionLabel: string | null;
+  department?: string | null;
+  cohortClassMajor?: string | null;
+  school?: string | null;
+  bio?: string | null;
+  profileCompletedAt?: string | null;
+  pendingProfile?: PendingMemberProfile | null;
+  profileReviewStatus?: ProfileReviewStatus;
+  profileReviewNote?: string | null;
 };
 
 export interface MemberLookupRepo {
@@ -134,10 +145,18 @@ type DbMemberRow = {
   status: MemberStatus;
   is_bcn: boolean;
   position_label: string | null;
+  department: string | null;
+  cohort_class_major: string | null;
+  school: string | null;
+  bio: string | null;
+  profile_completed_at: string | null;
+  pending_profile_json: unknown;
+  profile_review_status: ProfileReviewStatus | null;
+  profile_review_note: string | null;
 };
 
 const MEMBER_SELECT_COLUMNS =
-  'id, auth_user_id, email, full_name, role, status, is_bcn, position_label';
+  'id, auth_user_id, email, full_name, role, status, is_bcn, position_label, department, cohort_class_major, school, bio, profile_completed_at, pending_profile_json, profile_review_status, profile_review_note';
 
 function mapDbMemberRow(row: DbMemberRow): MemberWhitelistRecord {
   return {
@@ -149,6 +168,14 @@ function mapDbMemberRow(row: DbMemberRow): MemberWhitelistRecord {
     status: row.status,
     isBcn: row.is_bcn,
     positionLabel: row.position_label,
+    department: row.department ?? null,
+    cohortClassMajor: row.cohort_class_major ?? null,
+    school: row.school ?? null,
+    bio: row.bio ?? null,
+    profileCompletedAt: row.profile_completed_at ?? null,
+    pendingProfile: parsePendingMemberProfile(row.pending_profile_json),
+    profileReviewStatus: row.profile_review_status ?? 'none',
+    profileReviewNote: row.profile_review_note ?? null,
   };
 }
 
@@ -161,6 +188,22 @@ function toCoreMemberSession(record: MemberWhitelistRecord): CoreMemberSession {
     status: record.status,
     isBcn: record.isBcn,
     positionLabel: record.positionLabel,
+    ...(record.department !== undefined ? { department: record.department } : {}),
+    ...(record.cohortClassMajor !== undefined
+      ? { cohortClassMajor: record.cohortClassMajor }
+      : {}),
+    ...(record.school !== undefined ? { school: record.school } : {}),
+    ...(record.bio !== undefined ? { bio: record.bio } : {}),
+    ...(record.profileCompletedAt !== undefined
+      ? { profileCompletedAt: record.profileCompletedAt }
+      : {}),
+    ...(record.pendingProfile !== undefined ? { pendingProfile: record.pendingProfile } : {}),
+    ...(record.profileReviewStatus !== undefined
+      ? { profileReviewStatus: record.profileReviewStatus }
+      : {}),
+    ...(record.profileReviewNote !== undefined
+      ? { profileReviewNote: record.profileReviewNote }
+      : {}),
   };
 }
 

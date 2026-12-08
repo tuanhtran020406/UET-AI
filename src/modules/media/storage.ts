@@ -350,18 +350,23 @@ export async function resolveMediaUrls(
   );
 }
 
+const DEFAULT_MIGRATABLE_PREFIXES = ['events/', 'recaps/'] as const;
+
 /**
  * Migrates media files between `public-media` and `internal-media` when visibility changes,
  * deleting stale copies from the source bucket and returning an updated reference map.
+ * Rejects storage references outside allowed CMS prefixes to prevent cross-feature asset tampering.
  */
 export async function migrateMediaVisibility(
   storedValues: string[],
   from: MediaVisibility,
   to: MediaVisibility,
   storageClient?: StorageAdminLike,
+  options?: { allowedPrefixes?: readonly string[] },
 ): Promise<Record<string, string>> {
   const sourceVisibility = validateMediaVisibility(from);
   const targetVisibility = validateMediaVisibility(to);
+  const allowedPrefixes = options?.allowedPrefixes ?? DEFAULT_MIGRATABLE_PREFIXES;
 
   const uniqueValues = Array.from(
     new Set(storedValues.map((value) => value.trim()).filter(Boolean)),
@@ -395,6 +400,15 @@ export async function migrateMediaVisibility(
       if (!ref || ref.bucket !== fromBucket) {
         mapping[value] = value;
         continue;
+      }
+
+      if (
+        allowedPrefixes.length > 0 &&
+        !allowedPrefixes.some((prefix) => ref.path.startsWith(prefix))
+      ) {
+        throw new Error(
+          `Không được phép di chuyển tệp media ngoài thư mục sự kiện CMS (${ref.path})`,
+        );
       }
 
       if (!migratedPaths.has(ref.path)) {
@@ -440,6 +454,13 @@ export async function migrateMediaVisibility(
   if (sourcePathsToRemove.length > 0) {
     const { error: removeError } = await client.from(fromBucket).remove(sourcePathsToRemove);
     if (removeError) {
+      if (uploadedPaths.length > 0) {
+        try {
+          await client.from(toBucket).remove(uploadedPaths);
+        } catch {
+          // Best-effort rollback of newly uploaded target objects
+        }
+      }
       throw new Error(
         `Không thể xóa bản sao cũ sau khi di chuyển (${fromBucket}): ${removeError.message}`,
       );

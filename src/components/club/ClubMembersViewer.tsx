@@ -15,19 +15,24 @@ type ClubMembersViewerProps = {
 };
 
 const TIER_RING_CLASSES: Record<MemberRankTier, string> = {
-  leadership: 'ring-2 ring-[var(--brand-primary)] ring-offset-2 bg-[var(--brand-soft)] text-[var(--brand-primary-hover)]',
-  head: 'ring-2 ring-sky-400 ring-offset-2 bg-sky-50 text-[#0369A1]',
-  deputy: 'ring-2 ring-cyan-300 ring-offset-1 bg-cyan-50 text-cyan-800',
-  member: 'border border-[#CBD5E1] bg-[#F1F5F9] text-[#334155]',
-  advisor: 'ring-2 ring-amber-300 ring-offset-1 bg-amber-50 text-amber-800',
+  leadership:
+    'ring-2 ring-[var(--brand-primary)] ring-offset-2 ring-offset-[var(--bg-surface)] bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)]',
+  head:
+    'ring-2 ring-[var(--brand-teal)] ring-offset-2 ring-offset-[var(--bg-surface)] bg-[var(--brand-teal-soft)] text-[var(--brand-teal)]',
+  deputy:
+    'ring-2 ring-[var(--border-strong)] ring-offset-1 ring-offset-[var(--bg-surface)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]',
+  member:
+    'border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
+  advisor:
+    'ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-surface)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold-ink)]',
 };
 
 const TIER_DOT_ACCENT: Record<MemberRankTier, string> = {
   leadership: 'bg-[var(--brand-primary)]',
-  head: 'bg-sky-500',
-  deputy: 'bg-cyan-500',
-  member: 'bg-slate-400',
-  advisor: 'bg-amber-500',
+  head: 'bg-[var(--brand-teal)]',
+  deputy: 'bg-[var(--ink-secondary)]',
+  member: 'bg-[var(--ink-tertiary)]',
+  advisor: 'bg-[var(--accent-gold)]',
 };
 
 function getInitials(fullName: string): string {
@@ -40,7 +45,7 @@ function getInitials(fullName: string): string {
 /**
  * Logged-in-only club member directory viewer on `/gioi-thieu`.
  * Renders a compact trigger button with stacked mini-avatar dots and opens
- * an accessible modal displaying rank-ordered avatar-dot clusters with full names.
+ * an accessible modal displaying rank-ordered avatar-dot clusters with full names (no emails exposed).
  */
 export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -93,7 +98,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
           setSelectedId(null);
           setIsOpen(true);
         }}
-        className="inline-flex min-h-[44px] items-center gap-2.5 rounded-xl border border-sky-200 bg-[var(--brand-soft)]/70 px-4 py-2 text-sm font-semibold text-[var(--brand-primary-hover)] transition-colors hover:border-[var(--brand-primary)] hover:bg-[var(--brand-soft)]"
+        className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[6px] border border-[var(--border-strong)] bg-[var(--brand-primary-soft)] px-4 py-2 text-sm font-semibold text-[var(--brand-primary-ink)] transition-colors hover:border-[var(--brand-primary)]"
       >
         {previewAvatars.length > 0 ? (
           <span className="flex -space-x-1.5" aria-hidden="true">
@@ -103,12 +108,12 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                   key={person.id}
                   src={person.avatarUrl}
                   alt=""
-                  className="h-6 w-6 rounded-full border-2 border-white object-cover"
+                  className="h-6 w-6 rounded-full border-2 border-[var(--bg-surface)] object-cover"
                 />
               ) : (
                 <span
                   key={person.id}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[var(--brand-primary)] text-[10px] font-bold text-white"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg-surface)] bg-[var(--brand-primary)] text-xs font-bold text-[var(--brand-on-primary)]"
                 >
                   {getInitials(person.fullName)}
                 </span>
@@ -119,7 +124,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
           <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
         )}
         <span>Xem thành viên</span>
-        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-[var(--brand-primary)]">
+        <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-[var(--brand-primary-ink)]">
           {members.length}
         </span>
       </button>
@@ -129,29 +134,29 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="club-members-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setIsOpen(false);
             }
           }}
         >
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-xl">
+          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)]">
             {/* Modal Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] px-5 py-4 sm:px-6">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] px-5 py-4 sm:px-6">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3
                     id="club-members-modal-title"
-                    className="text-lg font-bold tracking-tight text-[#1E293B]"
+                    className="text-xl font-semibold tracking-tight text-[var(--ink-primary)]"
                   >
                     Thành viên Câu lạc bộ UET AI
                   </h3>
-                  <span className="rounded-full bg-[var(--brand-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-primary-hover)]">
+                  <span className="rounded-full bg-[var(--brand-primary-soft)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--brand-primary-ink)]">
                     {filteredMembers.length} thành viên
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-[#475569]">
+                <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
                   Hiển thị nội bộ theo cấp bậc · Chạm vào ảnh đại diện để xem chức danh chi tiết
                 </p>
               </div>
@@ -159,7 +164,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                 type="button"
                 aria-label="Đóng danh sách thành viên"
                 onClick={() => setIsOpen(false)}
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#1E293B]"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -167,7 +172,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
 
             {/* Department Filter Tabs */}
             {availableDepartmentFilters.length > 2 ? (
-              <div className="flex flex-wrap gap-1.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3 sm:px-6">
+              <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 sm:px-6">
                 {availableDepartmentFilters.map((filter) => {
                   const active = activeDept === filter.key;
                   return (
@@ -178,10 +183,10 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                         setActiveDept(filter.key);
                         setSelectedId(null);
                       }}
-                      className={`inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-semibold transition-colors ${
+                      className={`inline-flex min-h-[36px] cursor-pointer items-center rounded-[6px] px-3 text-xs font-semibold transition-colors ${
                         active
-                          ? 'bg-[var(--brand-primary)] text-white'
-                          : 'border border-[#E2E8F0] bg-white text-[#475569] hover:border-sky-200 hover:text-[#1E293B]'
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                          : 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
                       {filter.label}
@@ -193,34 +198,38 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
 
             {/* Selected Member Detail Strip */}
             {selectedMember ? (
-              <div className="flex items-center justify-between gap-3 border-b border-sky-100 bg-[var(--brand-soft)]/50 px-5 py-3 sm:px-6">
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--brand-primary-soft)]/70 px-5 py-3 sm:px-6">
                 <div className="flex min-w-0 items-center gap-3">
                   {selectedMember.avatarUrl ? (
                     <img
                       src={selectedMember.avatarUrl}
                       alt={selectedMember.fullName}
-                      className="h-10 w-10 shrink-0 rounded-full border border-white object-cover shadow-xs"
+                      className="h-10 w-10 shrink-0 rounded-full border border-[var(--bg-surface)] object-cover"
                     />
                   ) : (
-                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-primary)] text-xs font-bold text-white">
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-primary)] text-xs font-bold text-[var(--brand-on-primary)]">
                       {getInitials(selectedMember.fullName)}
                     </span>
                   )}
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#1E293B]">{selectedMember.fullName}</p>
-                    <p className="text-xs font-medium text-[var(--brand-primary-hover)]">
+                    <p className="text-sm font-bold text-[var(--ink-primary)]">
+                      {selectedMember.fullName}
+                    </p>
+                    <p className="text-xs font-medium text-[var(--brand-primary-ink)]">
                       {selectedMember.roleTitle}
                       {selectedMember.departmentName ? ` · ${selectedMember.departmentName}` : ''}
                     </p>
                     {selectedMember.bio ? (
-                      <p className="mt-0.5 text-xs text-[#475569]">{selectedMember.bio}</p>
+                      <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+                        {selectedMember.bio}
+                      </p>
                     ) : null}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedId(null)}
-                  className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-[#475569] hover:bg-white hover:text-[#1E293B]"
+                  className="shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
                 >
                   Ẩn
                 </button>
@@ -230,7 +239,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
             {/* Rank-ordered Avatar-Dot Clusters */}
             <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
               {groupedByTier.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[#475569]">
+                <p className="py-8 text-center text-sm text-[var(--ink-secondary)]">
                   Chưa có thành viên nào được cập nhật trong nhóm này.
                 </p>
               ) : (
@@ -241,10 +250,10 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                         aria-hidden="true"
                         className={`h-2 w-2 rounded-full ${TIER_DOT_ACCENT[group.tier]}`}
                       />
-                      <h4 className="text-xs font-bold tracking-wider text-[#475569] uppercase">
+                      <h4 className="text-xs font-bold tracking-wider text-[var(--ink-secondary)] uppercase">
                         {group.label}
                       </h4>
-                      <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#475569]">
+                      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--ink-secondary)]">
                         {group.items.length}
                       </span>
                     </div>
@@ -260,10 +269,10 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                               setSelectedId((prev) => (prev === person.id ? null : person.id))
                             }
                             title={`${person.fullName} — ${person.roleTitle}${person.departmentName ? ` (${person.departmentName})` : ''}`}
-                            className={`group flex w-[96px] flex-col items-center gap-1.5 rounded-xl p-2 text-center transition-colors sm:w-[108px] ${
+                            className={`group flex w-[96px] cursor-pointer flex-col items-center gap-1.5 rounded-[10px] p-2 text-center transition-colors sm:w-[108px] ${
                               isSelected
-                                ? 'bg-[var(--brand-soft)]/80 ring-1 ring-[var(--brand-primary)]'
-                                : 'hover:bg-[#F8FAFC]'
+                                ? 'bg-[var(--brand-primary-soft)] ring-1 ring-[var(--brand-primary)]'
+                                : 'hover:bg-[var(--bg-subtle)]'
                             }`}
                           >
                             <span
@@ -280,7 +289,7 @@ export function ClubMembersViewer({ members }: ClubMembersViewerProps) {
                                 <span>{getInitials(person.fullName)}</span>
                               )}
                             </span>
-                            <span className="w-full text-xs leading-snug font-medium text-[#1E293B]">
+                            <span className="w-full text-xs leading-snug font-medium text-[var(--ink-primary)]">
                               {person.fullName}
                             </span>
                           </button>

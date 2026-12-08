@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import { cachedServerRead } from '@/lib/cache/public-cache';
@@ -13,6 +14,14 @@ export type CoreAdminSession = {
   isRoot: boolean;
 };
 
+/**
+ * Derives a short opaque fingerprint of an admin password hash so password resets
+ * and Root Recovery immediately invalidate previously issued JWT session cookies.
+ */
+export function computeAdminSessionFingerprint(passwordHash: string): string {
+  return createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
+}
+
 function getSigningKey(secretOverride?: string): Uint8Array {
   const secret = secretOverride ?? getServerEnv().ADMIN_SESSION_SECRET;
   return new TextEncoder().encode(secret);
@@ -23,12 +32,13 @@ function getSigningKey(secretOverride?: string): Uint8Array {
  */
 export async function createAdminSessionToken(
   payload: CoreAdminSession,
-  options?: { expiresIn?: string | number; secret?: string },
+  options?: { expiresIn?: string | number; secret?: string; sessionFingerprint?: string },
 ): Promise<string> {
   return new SignJWT({
     adminId: payload.adminId,
     username: payload.username,
     isRoot: payload.isRoot,
+    ...(options?.sessionFingerprint ? { pwdSig: options.sessionFingerprint } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -36,13 +46,10 @@ export async function createAdminSessionToken(
     .sign(getSigningKey(options?.secret));
 }
 
-/**
- * Verifies an admin session JWT and returns its claims, or null when invalid/expired.
- */
-export async function verifyAdminSessionToken(
+async function verifyAdminSessionTokenInternal(
   token: string,
   options?: { secret?: string },
-): Promise<CoreAdminSession | null> {
+): Promise<{ session: CoreAdminSession; sessionFingerprint: string | null } | null> {
   if (!token) {
     return null;
   }
@@ -61,9 +68,12 @@ export async function verifyAdminSessionToken(
     }
 
     return {
-      adminId: payload.adminId,
-      username: payload.username,
-      isRoot: payload.isRoot,
+      session: {
+        adminId: payload.adminId,
+        username: payload.username,
+        isRoot: payload.isRoot,
+      },
+      sessionFingerprint: typeof payload.pwdSig === 'string' ? payload.pwdSig : null,
     };
   } catch {
     return null;
@@ -71,8 +81,19 @@ export async function verifyAdminSessionToken(
 }
 
 /**
+ * Verifies an admin session JWT and returns its claims, or null when invalid/expired.
+ */
+export async function verifyAdminSessionToken(
+  token: string,
+  options?: { secret?: string },
+): Promise<CoreAdminSession | null> {
+  const verified = await verifyAdminSessionTokenInternal(token, options);
+  return verified?.session ?? null;
+}
+
+/**
  * Reads and verifies the admin session cookie against live `admin_accounts` state
- * so deactivated or deleted admin accounts are revoked immediately.
+ * so deactivated, deleted, or password-rotated admin accounts are revoked immediately.
  */
 export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
   const cookieStore = await cookies();
@@ -81,10 +102,11 @@ export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
     return null;
   }
 
-  const claims = await verifyAdminSessionToken(token);
-  if (!claims) {
+  const verified = await verifyAdminSessionTokenInternal(token);
+  if (!verified) {
     return null;
   }
+  const { session: claims, sessionFingerprint } = verified;
 
   const data = await cachedServerRead(
     ['admin-auth', claims.adminId],
@@ -93,13 +115,14 @@ export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
       const supabase = createSupabaseAdminClient();
       const { data: row, error } = await supabase
         .from('admin_accounts')
-        .select('id, username, is_root, is_active')
+        .select('id, username, is_root, is_active, password_hash')
         .eq('id', claims.adminId)
         .maybeSingle<{
           id: string;
           username: string;
           is_root: boolean;
           is_active: boolean;
+          password_hash: string;
         }>();
 
       if (error) {
@@ -111,6 +134,13 @@ export async function getCoreAdminSession(): Promise<CoreAdminSession | null> {
   );
 
   if (!data || !data.is_active) {
+    return null;
+  }
+
+  if (
+    sessionFingerprint &&
+    computeAdminSessionFingerprint(data.password_hash) !== sessionFingerprint
+  ) {
     return null;
   }
 

@@ -1,14 +1,30 @@
 import Link from 'next/link';
-import { ArrowRight, Calendar, Gamepad2, Handshake, LogIn, Megaphone, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  Calendar,
+  Cpu,
+  Gamepad2,
+  Handshake,
+  Megaphone,
+  Microscope,
+  Users,
+} from 'lucide-react';
 import { EventCard } from '@/components/events/EventCard';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { ProjectCard } from '@/components/projects/ProjectCard';
 import { BentoCard } from '@/components/ui/BentoCard';
 import { getClubSettings, listActivePartners } from '@/modules/club/repository';
-import { safeGetCoreMemberSession, safeListEventsForViewer } from '@/modules/pages/data';
+import type { ClubPillar } from '@/modules/club/schemas';
+import {
+  safeGetCoreMemberSession,
+  safeGetSiteHeaderAdminContext,
+  safeListEventsForViewer,
+} from '@/modules/pages/data';
 import {
   computeVisibleHomeBlocks,
+  formatPartnerTypeLabel,
   sanitizeActionHref,
   sanitizeExternalHttpUrl,
   selectHomeShowcaseProjects,
@@ -16,10 +32,42 @@ import {
 } from '@/modules/pages/view-helpers';
 import { listPublicProjects } from '@/modules/projects/repository';
 
+const PILLAR_FALLBACK_ICONS = [Microscope, Cpu, Users] as const;
+
+function resolvePillarIcon(pillar: ClubPillar, index: number) {
+  const haystack = `${pillar.title} ${pillar.subtitle ?? ''}`.toLowerCase();
+  if (
+    haystack.includes('nghiên') ||
+    haystack.includes('nghien') ||
+    haystack.includes('research')
+  ) {
+    return Microscope;
+  }
+  if (
+    haystack.includes('thực') ||
+    haystack.includes('thuc') ||
+    haystack.includes('applied') ||
+    haystack.includes('engineering')
+  ) {
+    return Cpu;
+  }
+  if (
+    haystack.includes('chia') ||
+    haystack.includes('community') ||
+    haystack.includes('mentor')
+  ) {
+    return Users;
+  }
+  return PILLAR_FALLBACK_ICONS[index % PILLAR_FALLBACK_ICONS.length];
+}
+
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const member = await safeGetCoreMemberSession();
+  const [member, admin] = await Promise.all([
+    safeGetCoreMemberSession(),
+    safeGetSiteHeaderAdminContext(),
+  ]);
 
   const [settings, events, allProjects, partners] = await Promise.all([
     getClubSettings(),
@@ -28,8 +76,11 @@ export default async function HomePage() {
     listActivePartners(),
   ]);
 
+  const hasGames = allProjects.some((project) => project.category === 'game');
   const { featuredProjects, highlightedProjects, games, featuredGames, remainingGamesCount } =
-    selectHomeShowcaseProjects(allProjects);
+    selectHomeShowcaseProjects(allProjects, {
+      maxFeaturedProjects: hasGames ? 2 : 3,
+    });
 
   const recruitmentHref =
     settings.recruitmentEnabled && settings.recruitmentUrl
@@ -39,84 +90,48 @@ export default async function HomePage() {
   const visibleBlocks = computeVisibleHomeBlocks({
     stats: settings.stats,
     events,
-    featuredProjects,
+    featuredProjects: highlightedProjects,
     games,
     partners,
   });
 
+  const hasFeaturedProjects =
+    visibleBlocks.showFeaturedProjects && highlightedProjects.length > 0;
+
+  const heroStats = settings.stats.slice(0, 3);
+  const pillars = settings.pillars.slice(0, 3);
   const latestEvents = events.slice(0, 3);
+  const displayedPartners = partners.slice(0, 8);
+  const remainingPartnersCount = Math.max(0, partners.length - displayedPartners.length);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
-      <SiteHeader member={member} />
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <SiteHeader member={member} admin={admin} />
 
-      <main className="flex-1">
-        {/* Hero Section */}
-        <section className="border-b border-[#E2E8F0] bg-[#FFFFFF]">
-          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-            <div className="max-w-3xl space-y-5">
-              <span className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-[var(--brand-soft)] px-3.5 py-1 text-xs font-semibold text-[var(--brand-primary-hover)]">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Câu lạc bộ Trí tuệ Nhân tạo · ĐH Công nghệ - ĐHQGHN</span>
-              </span>
-
-              <h1 className="text-3xl font-bold tracking-tight text-[#1E293B] sm:text-4xl lg:text-5xl lg:leading-[1.15]">
+      <main id="main-content" className="flex-1">
+        {/* Masthead Hero */}
+        <section className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
+            <div className="max-w-4xl space-y-5">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-[3.25rem] lg:leading-[1.12]">
                 {settings.heroTagline}
               </h1>
 
-              <p className="text-base leading-relaxed text-[#475569] sm:text-lg">
+              <p className="text-sm font-semibold text-[var(--ink-secondary)]">
+                {settings.governingUnitText?.trim() ||
+                  'Câu lạc bộ Trí tuệ Nhân tạo · Trường Đại học Công nghệ - ĐHQGHN'}
+              </p>
+
+              <p className="max-w-3xl text-base leading-relaxed text-[var(--ink-secondary)] sm:text-lg">
                 {settings.missionText}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  href="/gioi-thieu"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
-                >
-                  <span>Giới thiệu</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-
-                <Link
-                  href="/su-kien"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-5 text-sm font-semibold text-[#1E293B] transition-colors hover:border-sky-200 hover:bg-[#F8FAFC] hover:text-[var(--brand-primary)]"
-                >
-                  <Calendar className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
-                  <span>Sự kiện mới nhất</span>
-                </Link>
-
-                {member === null ? (
-                  <Link
-                    href="/dang-nhap"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 text-sm font-medium text-[#475569] transition-colors hover:border-sky-200 hover:text-[var(--brand-primary)]"
-                  >
-                    <LogIn className="h-4 w-4" aria-hidden="true" />
-                    <span>Đăng nhập thành viên</span>
-                  </Link>
-                ) : null}
-              </div>
-            </div>
-
-            {recruitmentHref ? (
-              <div className="mt-8 rounded-2xl border border-sky-200 bg-[var(--brand-soft)]/70 p-5 sm:flex sm:items-center sm:justify-between sm:gap-6">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white">
-                    <Megaphone className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold tracking-wider text-[var(--brand-primary-hover)] uppercase">
-                      Đang mở đơn tuyển thành viên
-                    </p>
-                    <p className="mt-0.5 text-base font-semibold text-[#1E293B]">
-                      {settings.recruitmentTitle?.trim() || 'Tuyển thành viên UET AI'}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-4 sm:mt-0 sm:shrink-0">
-                  {recruitmentHref.startsWith('/') ? (
+                {recruitmentHref ? (
+                  recruitmentHref.startsWith('/') ? (
                     <Link
                       href={recruitmentHref}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                     >
                       <span>Ứng tuyển ngay</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -126,66 +141,171 @@ export default async function HomePage() {
                       href={recruitmentHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
                     >
                       <span>Ứng tuyển ngay</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </a>
-                  )}
+                  )
+                ) : (
+                  <Link
+                    href="/du-an"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
+                  >
+                    <span>Khám phá dự án</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                )}
+
+                <Link
+                  href="/gioi-thieu"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-primary-ink)]"
+                >
+                  <span>Giới thiệu</span>
+                </Link>
+
+                <Link
+                  href="/su-kien"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                >
+                  <Calendar className="h-4 w-4 text-[var(--brand-teal)]" aria-hidden="true" />
+                  <span>Sự kiện mới nhất</span>
+                </Link>
+              </div>
+            </div>
+
+            {heroStats.length > 0 ? (
+              <div
+                aria-label="Số liệu nổi bật của UET AI"
+                className={`mt-10 grid grid-cols-1 gap-4 ${
+                  heroStats.length === 1
+                    ? 'md:grid-cols-1'
+                    : heroStats.length === 2
+                      ? 'md:grid-cols-2'
+                      : 'md:grid-cols-3'
+                }`}
+              >
+                {heroStats.map((stat, index) => (
+                  <div
+                    key={`${stat.label}-${index}`}
+                    className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 py-4"
+                  >
+                    <p className="text-xs font-semibold tracking-wide text-[var(--ink-secondary)] uppercase">
+                      {stat.label}
+                    </p>
+                    <p className="mt-1.5 font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--brand-primary-ink)]">
+                      {stat.value}
+                    </p>
+                    {stat.description ? (
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--ink-tertiary)]">
+                        {stat.description}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {recruitmentHref ? (
+              <div className="mt-8 rounded-[12px] border border-[var(--border-hairline)] bg-[var(--brand-primary-soft)] p-5">
+                <div className="flex items-start gap-3.5">
+                  <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] bg-[var(--brand-primary)] text-[var(--brand-on-primary)]">
+                    <Megaphone className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">
+                      {settings.recruitmentTitle?.trim() || 'Tuyển thành viên UET AI'}
+                    </p>
+                    <p className="mt-0.5 text-xs font-medium text-[var(--brand-primary-ink)]">
+                      Đang mở đơn tuyển thành viên · Chọn nút Ứng tuyển ngay phía trên để xem thông tin chi tiết và nộp đơn.
+                    </p>
+                  </div>
                 </div>
               </div>
             ) : null}
           </div>
         </section>
 
-        {/* Stats Bento Row */}
-        {visibleBlocks.showStats ? (
-          <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {settings.stats.map((stat, index) => (
-                <BentoCard
-                  key={`${stat.label}-${index}`}
-                  surface="muted"
-                  hoverable={false}
-                  className="p-6"
-                >
-                  <p className="text-xs font-semibold tracking-wider text-[#475569] uppercase">
-                    {stat.label}
-                  </p>
-                  <p className="mt-2 text-3xl font-bold tracking-tight text-[var(--brand-primary)]">
-                    {stat.value}
-                  </p>
-                  {stat.description ? (
-                    <p className="mt-1.5 text-sm text-[#475569]">{stat.description}</p>
-                  ) : null}
-                </BentoCard>
-              ))}
+        {/* 3 Core Pillars Strip */}
+        {pillars.length > 0 ? (
+          <section
+            aria-labelledby="home-pillars-heading"
+            className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+          >
+            <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+              <h2 id="home-pillars-heading" className="sr-only">
+                Ba trụ cột hoạt động của UET AI
+              </h2>
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                {pillars.map((pillar, index) => {
+                  const PillarIcon = resolvePillarIcon(pillar, index);
+                  const pillarImageUrl = pillar.imageUrl
+                    ? sanitizeActionHref(pillar.imageUrl)
+                    : null;
+
+                  return (
+                    <div
+                      key={`${pillar.title}-${index}`}
+                      className="flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                    >
+                      {pillarImageUrl ? (
+                        <div className="aspect-[16/10] w-full overflow-hidden border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                          <img
+                            src={pillarImageUrl}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      ) : null}
+
+                      <div className="flex flex-1 flex-col p-6">
+                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)]">
+                          <PillarIcon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+                        </span>
+                        <h2 className="mt-4 text-xl font-semibold tracking-tight text-[var(--ink-primary)]">
+                          {pillar.title}
+                        </h2>
+                        {pillar.subtitle ? (
+                          <p className="mt-1 font-mono text-xs font-medium tracking-wide text-[var(--brand-teal)] uppercase">
+                            {pillar.subtitle}
+                          </p>
+                        ) : null}
+                        <p className="mt-2.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
+                          {pillar.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
         ) : null}
 
-        {/* Latest Events Bento Section */}
+        {/* Latest Events Editorial Section */}
         {visibleBlocks.showEvents ? (
-          <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+                <h2 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
                   Sự kiện nổi bật & mới nhất
                 </h2>
-                <p className="mt-1 text-sm text-[#475569]">
+                <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
                   Workshop chuyên môn, seminar nghiên cứu và các hoạt động cộng đồng UET AI.
                 </p>
               </div>
               <Link
                 href="/su-kien"
-                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-primary)] transition-colors hover:text-[var(--brand-primary-hover)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-teal)] transition-colors hover:text-[var(--brand-teal-hover)]"
               >
                 <span>Tất cả sự kiện</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
               {latestEvents.map((event) => (
                 <EventCard key={event.id} event={event} />
               ))}
@@ -193,31 +313,37 @@ export default async function HomePage() {
           </section>
         ) : null}
 
-        {/* Featured Projects & Games Shortcut Bento Section */}
+        {/* Featured Projects & Games Balanced Showcase */}
         {visibleBlocks.showFeaturedProjects || visibleBlocks.showGames ? (
-          <section className="border-t border-[#E2E8F0] bg-[#F8FAFC]/60">
-            <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-              <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <section className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65">
+            <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+              <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
                 <div>
-                  <h2 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+                  <h2 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
                     Dự án, Nghiên cứu & Sản phẩm
                   </h2>
-                  <p className="mt-1 text-sm text-[#475569]">
+                  <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
                     Những đề tài AI ứng dụng, bài báo khoa học và sản phẩm tương tác do thành viên
                     thực hiện.
                   </p>
                 </div>
                 <Link
                   href="/du-an"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-primary)] transition-colors hover:text-[var(--brand-primary-hover)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-teal)] transition-colors hover:text-[var(--brand-teal-hover)]"
                 >
                   <span>Khám phá dự án</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
 
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-                {visibleBlocks.showFeaturedProjects
+              <div
+                className={
+                  hasFeaturedProjects
+                    ? 'grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3'
+                    : 'grid grid-cols-1 gap-6'
+                }
+              >
+                {hasFeaturedProjects
                   ? highlightedProjects.map((project) => (
                       <ProjectCard key={project.id} project={project} />
                     ))
@@ -226,19 +352,22 @@ export default async function HomePage() {
                 {visibleBlocks.showGames ? (
                   <BentoCard
                     as="article"
-                    className="flex h-full flex-col justify-between border-sky-200 bg-gradient-to-br from-[#FFFFFF] to-[#E0F2FE]/50 p-6"
+                    hoverable={false}
+                    className="flex h-full flex-col justify-between border-[var(--border-strong)] bg-[var(--bg-surface)] p-6"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] bg-[var(--brand-primary)] text-[var(--brand-on-primary)]">
                           <Gamepad2 className="h-5 w-5" aria-hidden="true" />
                         </span>
-                        <span className="inline-flex items-center rounded-full border border-sky-200 bg-[#FFFFFF] px-3 py-1 text-xs font-semibold text-[var(--brand-primary-hover)]">
+                        <span className="inline-flex items-center rounded-[6px] border border-[var(--border-hairline)] bg-[var(--brand-teal-soft)] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-[var(--brand-teal)]">
                           {games.length} trò chơi
                         </span>
                       </div>
-                      <h3 className="text-xl font-bold text-[#1E293B]">Thư viện Trò chơi</h3>
-                      <p className="text-sm leading-relaxed text-[#475569]">
+                      <h3 className="text-xl font-semibold tracking-tight text-[var(--ink-primary)]">
+                        Thư viện Trò chơi
+                      </h3>
+                      <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
                         Trải nghiệm các trò chơi tương tác và demo AI trực quan do thành viên UET
                         AI xây dựng.
                       </p>
@@ -249,20 +378,20 @@ export default async function HomePage() {
                           return (
                             <li
                               key={game.id}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] px-3 py-2 text-sm"
+                              className="flex items-center justify-between gap-1 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 text-sm"
                             >
                               <Link
                                 href={`/du-an/${game.slug}`}
-                                className="truncate font-medium text-[#1E293B] hover:text-[var(--brand-primary)]"
+                                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center truncate px-2 font-medium text-[var(--ink-primary)] hover:text-[var(--brand-teal)]"
                               >
-                                {game.title}
+                                <span className="truncate">{game.title}</span>
                               </Link>
                               {playUrl ? (
                                 <a
                                   href={playUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="shrink-0 text-xs font-semibold text-[var(--brand-primary)] hover:text-[var(--brand-primary-hover)]"
+                                  className="inline-flex min-h-[44px] shrink-0 items-center px-2.5 text-xs font-semibold text-[var(--brand-teal)] hover:text-[var(--brand-teal-hover)]"
                                 >
                                   Chơi ngay
                                 </a>
@@ -273,7 +402,7 @@ export default async function HomePage() {
                       </ul>
 
                       {remainingGamesCount > 0 ? (
-                        <p className="text-xs font-medium text-[#475569]">
+                        <p className="font-mono text-xs font-medium text-[var(--ink-tertiary)]">
                           +{remainingGamesCount} trò chơi khác trong thư viện
                         </p>
                       ) : null}
@@ -282,7 +411,7 @@ export default async function HomePage() {
                     <div className="pt-5">
                       <Link
                         href="/du-an?category=game"
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] border border-[var(--brand-primary)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--brand-primary-ink)] transition-colors hover:bg-[var(--brand-primary-soft)]"
                       >
                         <span>Mở Thư viện Trò chơi</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -297,45 +426,86 @@ export default async function HomePage() {
 
         {/* Partners Strip */}
         {visibleBlocks.showPartners ? (
-          <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-              <div className="flex items-center gap-2.5">
-                <Handshake className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
-                <h2 className="text-xl font-bold tracking-tight text-[#1E293B]">
-                  Đối tác đồng hành
-                </h2>
-              </div>
-              <Link
-                href="/doi-tac"
-                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-primary)] transition-colors hover:text-[var(--brand-primary-hover)]"
-              >
-                <span>Thông tin hợp tác</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {partners.slice(0, 8).map((partner) => (
-                <BentoCard
-                  key={partner.id}
-                  surface="muted"
-                  hoverable={false}
-                  className="flex items-center gap-3 p-4"
+          <section className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+            <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+                <div className="flex items-center gap-2.5">
+                  <Handshake className="h-5 w-5 text-[var(--brand-teal)]" aria-hidden="true" />
+                  <h2 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
+                    Đối tác đồng hành
+                  </h2>
+                </div>
+                <Link
+                  href="/doi-tac"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--brand-teal)] transition-colors hover:text-[var(--brand-teal-hover)]"
                 >
-                  {partner.logoUrl ? (
-                    <img
-                      src={partner.logoUrl}
-                      alt={partner.name}
-                      loading="lazy"
-                      className="h-10 w-10 shrink-0 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] object-contain p-1"
-                    />
-                  ) : null}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#1E293B]">{partner.name}</p>
-                    <p className="truncate text-xs text-[#475569]">{partner.partnerType}</p>
-                  </div>
-                </BentoCard>
-              ))}
+                  <span>
+                    {remainingPartnersCount > 0
+                      ? `Xem thêm +${remainingPartnersCount} đối tác`
+                      : 'Thông tin hợp tác'}
+                  </span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {displayedPartners.map((partner) => {
+                  const websiteUrl = sanitizeExternalHttpUrl(partner.websiteUrl);
+                  const partnerLabel = formatPartnerTypeLabel(partner.partnerType);
+                  const tileBody = (
+                    <>
+                      {partner.logoUrl ? (
+                        <img
+                          src={partner.logoUrl}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          className="h-10 w-10 shrink-0 rounded-[6px] border border-[var(--border-hairline)] bg-white object-contain p-1"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)]"
+                        >
+                          <Building2 className="h-4 w-4" />
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
+                          {partner.name}
+                        </p>
+                        <p className="truncate text-xs text-[var(--ink-secondary)]">
+                          {partnerLabel}
+                        </p>
+                      </div>
+                    </>
+                  );
+
+                  if (websiteUrl) {
+                    return (
+                      <a
+                        key={partner.id}
+                        href={websiteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex min-h-[68px] items-center gap-3 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]"
+                      >
+                        {tileBody}
+                      </a>
+                    );
+                  }
+
+                  return (
+                    <Link
+                      key={partner.id}
+                      href="/doi-tac"
+                      className="flex min-h-[68px] items-center gap-3 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]"
+                    >
+                      {tileBody}
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
           </section>
         ) : null}

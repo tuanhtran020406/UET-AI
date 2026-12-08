@@ -5,30 +5,33 @@ import {
   listAllOrgMembersForCms,
   listAllPartnersForCms,
 } from '@/modules/club/repository';
+import { safeListActiveClubMemberSummaries } from '@/modules/pages/data';
 
 export const dynamic = 'force-dynamic';
 
 export default async function QuanTriCauHinhPage() {
-  const [settings, orgMembers, faqs, partners] = await Promise.all([
+  const [settings, orgMembers, clubMembers, faqs, partners] = await Promise.all([
     getClubSettings(),
     listAllOrgMembersForCms().catch(() => []),
+    safeListActiveClubMemberSummaries(),
     listAllFaqsForCms().catch(() => []),
     listAllPartnersForCms().catch(() => []),
   ]);
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-        <h1 className="text-xl font-bold text-[#1E293B]">
-          Cấu hình CLB, Cơ cấu tổ chức, FAQ & Đối tác
+      <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <h1 className="text-xl font-bold text-[var(--ink-primary)]">
+          Cấu hình CLB, Cơ cấu tổ chức, FAQ &amp; Đối tác
         </h1>
-        <p className="mt-1 text-sm text-[#475569]">
+        <p className="mt-1 text-sm text-[var(--ink-secondary)]">
           Cập nhật thông tin hiển thị tại Trang chủ, trang Giới thiệu và trang Đối tác.
         </p>
       </div>
       <ClubConfigManager
         initialSettings={settings}
         initialOrgMembers={orgMembers}
+        clubMembers={clubMembers}
         initialFaqs={faqs}
         initialPartners={partners}
       />

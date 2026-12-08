@@ -3,7 +3,7 @@ import { invalidateInternalCache } from '@/lib/cache/public-cache';
 import { getServerEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { timingSafeEqualText } from '@/modules/admin-auth/crypto';
-import type { MemberRole, MemberStatus } from '@/modules/auth/types';
+import type { MemberRole, MemberStatus, ProfileReviewStatus } from '@/modules/auth/types';
 import { parseWhitelistRows, type WhitelistSheetStatus } from '@/modules/whitelist-sync/parser';
 import { fetchPrivateSheetRows } from '@/modules/whitelist-sync/sheets-client';
 
@@ -17,8 +17,13 @@ export type ExistingMemberSyncRecord = {
   statusOverride: boolean;
   isBcn: boolean;
   positionLabel: string | null;
+  positionOverride?: boolean;
   department: string | null;
   generation: string | null;
+  cohortClassMajor?: string | null;
+  school?: string | null;
+  profileCompletedAt?: string | null;
+  profileReviewStatus?: ProfileReviewStatus;
 };
 
 export type NewMemberInsertInput = {
@@ -26,7 +31,11 @@ export type NewMemberInsertInput = {
   fullName: string;
   role: MemberRole;
   status: WhitelistSheetStatus;
+  isBcn: boolean;
+  positionLabel: string | null;
   department: string | null;
+  cohortClassMajor: string | null;
+  school: string | null;
   generation: string | null;
   lastSyncedAt: string;
 };
@@ -35,7 +44,11 @@ export type ExistingMemberUpdateInput = {
   id: string;
   fullName: string;
   department: string | null;
+  cohortClassMajor: string | null;
+  school: string | null;
   generation: string | null;
+  positionLabel?: string | null;
+  isBcn?: boolean;
   role?: MemberRole;
   status?: WhitelistSheetStatus;
   lastSyncedAt: string;
@@ -81,12 +94,17 @@ type DbMemberSyncRow = {
   status_override: boolean;
   is_bcn: boolean;
   position_label: string | null;
+  position_override: boolean | null;
   department: string | null;
   generation: string | null;
+  cohort_class_major: string | null;
+  school: string | null;
+  profile_completed_at: string | null;
+  profile_review_status: ProfileReviewStatus | null;
 };
 
 const MEMBER_SYNC_COLUMNS =
-  'id, email, full_name, role, role_override, status, status_override, is_bcn, position_label, department, generation';
+  'id, email, full_name, role, role_override, status, status_override, is_bcn, position_label, position_override, department, generation, cohort_class_major, school, profile_completed_at, profile_review_status';
 
 function mapDbMemberRow(row: DbMemberSyncRow): ExistingMemberSyncRecord {
   return {
@@ -99,8 +117,13 @@ function mapDbMemberRow(row: DbMemberSyncRow): ExistingMemberSyncRecord {
     statusOverride: row.status_override,
     isBcn: row.is_bcn,
     positionLabel: row.position_label,
+    positionOverride: Boolean(row.position_override),
     department: row.department,
     generation: row.generation,
+    cohortClassMajor: row.cohort_class_major ?? null,
+    school: row.school ?? null,
+    profileCompletedAt: row.profile_completed_at ?? null,
+    profileReviewStatus: row.profile_review_status ?? 'none',
   };
 }
 
@@ -114,11 +137,24 @@ export function createSupabaseWhitelistSyncDeps(): WhitelistSyncDeps {
     fetchRows: fetchPrivateSheetRows,
 
     async listMembers(): Promise<ExistingMemberSyncRecord[]> {
-      const { data, error } = await supabase.from('members').select(MEMBER_SYNC_COLUMNS);
-      if (error) {
-        throw new Error(`Failed to list existing members: ${error.message}`);
+      const rows: DbMemberSyncRow[] = [];
+      const PAGE_SIZE = 1000;
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from('members')
+          .select(MEMBER_SYNC_COLUMNS)
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1);
+        if (error) {
+          throw new Error(`Failed to list existing members: ${error.message}`);
+        }
+        const batch = (data ?? []) as DbMemberSyncRow[];
+        rows.push(...batch);
+        if (batch.length < PAGE_SIZE) {
+          break;
+        }
       }
-      return ((data ?? []) as DbMemberSyncRow[]).map(mapDbMemberRow);
+      return rows.map(mapDbMemberRow);
     },
 
     async insertMembers(members: NewMemberInsertInput[]): Promise<void> {
@@ -130,7 +166,11 @@ export function createSupabaseWhitelistSyncDeps(): WhitelistSyncDeps {
         full_name: member.fullName,
         role: member.role,
         status: member.status,
+        is_bcn: member.isBcn,
+        position_label: member.positionLabel,
         department: member.department,
+        cohort_class_major: member.cohortClassMajor,
+        school: member.school,
         generation: member.generation,
         last_synced_at: member.lastSyncedAt,
       }));
@@ -144,9 +184,17 @@ export function createSupabaseWhitelistSyncDeps(): WhitelistSyncDeps {
       const patch: Record<string, unknown> = {
         full_name: update.fullName,
         department: update.department,
+        cohort_class_major: update.cohortClassMajor,
+        school: update.school,
         generation: update.generation,
         last_synced_at: update.lastSyncedAt,
       };
+      if (update.positionLabel !== undefined) {
+        patch.position_label = update.positionLabel;
+      }
+      if (update.isBcn !== undefined) {
+        patch.is_bcn = update.isBcn;
+      }
       if (update.role !== undefined) {
         patch.role = update.role;
       }
@@ -267,7 +315,11 @@ export async function syncWhitelist(
           fullName: parsed.fullName,
           role: parsed.role,
           status: parsed.status,
+          isBcn: parsed.isBcn,
+          positionLabel: parsed.positionLabel,
           department: parsed.department,
+          cohortClassMajor: parsed.cohortClassMajor,
+          school: parsed.school,
           generation: parsed.generation,
           lastSyncedAt: syncedAt,
         });
@@ -277,11 +329,39 @@ export async function syncWhitelist(
       const nextRole = !existing.roleOverride ? parsed.role : undefined;
       const nextStatus =
         !existing.statusOverride && existing.status !== 'locked' ? parsed.status : undefined;
+      const nextPositionLabel = !existing.positionOverride ? parsed.positionLabel : undefined;
+      const nextIsBcn = !existing.positionOverride ? parsed.isBcn : undefined;
+
+      // Protect admin-approved (and legacy completed) profiles while allowing Sheet updates
+      // to refresh base info for un-onboarded, pending-review, or rejected members.
+      const preserveApprovedProfile =
+        existing.profileReviewStatus === 'approved' ||
+        (Boolean(existing.profileCompletedAt) &&
+          (!existing.profileReviewStatus || existing.profileReviewStatus === 'none'));
+
+      const nextFullName = preserveApprovedProfile
+        ? existing.fullName || parsed.fullName
+        : parsed.fullName;
+      const nextDepartment = preserveApprovedProfile
+        ? (existing.department ?? parsed.department)
+        : parsed.department;
+      const nextCohortClassMajor = preserveApprovedProfile
+        ? (existing.cohortClassMajor ?? parsed.cohortClassMajor)
+        : (parsed.cohortClassMajor ?? existing.cohortClassMajor ?? null);
+      const nextSchool = preserveApprovedProfile
+        ? (existing.school ?? parsed.school)
+        : (parsed.school ?? existing.school ?? null);
+      const nextGeneration = parsed.generation ?? existing.generation ?? null;
 
       const hasChanges =
-        existing.fullName !== parsed.fullName ||
-        (existing.department ?? null) !== parsed.department ||
-        (existing.generation ?? null) !== parsed.generation ||
+        existing.fullName !== nextFullName ||
+        (existing.department ?? null) !== nextDepartment ||
+        (existing.cohortClassMajor ?? null) !== nextCohortClassMajor ||
+        (existing.school ?? null) !== nextSchool ||
+        (existing.generation ?? null) !== nextGeneration ||
+        (nextPositionLabel !== undefined &&
+          (existing.positionLabel ?? null) !== nextPositionLabel) ||
+        (nextIsBcn !== undefined && existing.isBcn !== nextIsBcn) ||
         (nextRole !== undefined && existing.role !== nextRole) ||
         (nextStatus !== undefined && existing.status !== nextStatus);
 
@@ -291,11 +371,21 @@ export async function syncWhitelist(
 
       const update: ExistingMemberUpdateInput = {
         id: existing.id,
-        fullName: parsed.fullName,
-        department: parsed.department,
-        generation: parsed.generation,
+        fullName: nextFullName,
+        department: nextDepartment,
+        cohortClassMajor: nextCohortClassMajor,
+        school: nextSchool,
+        generation: nextGeneration,
         lastSyncedAt: syncedAt,
       };
+
+      if (nextPositionLabel !== undefined) {
+        update.positionLabel = nextPositionLabel;
+      }
+
+      if (nextIsBcn !== undefined) {
+        update.isBcn = nextIsBcn;
+      }
 
       if (nextRole !== undefined) {
         update.role = nextRole;
@@ -317,41 +407,49 @@ export async function syncWhitelist(
       )
       .map((member) => member.id);
 
-    if (toInsert.length > 0) {
-      await deps.insertMembers(toInsert);
+    let mutated = false;
+    try {
+      if (toInsert.length > 0) {
+        await deps.insertMembers(toInsert);
+        mutated = true;
+      }
+
+      const UPDATE_CONCURRENCY = 10;
+      for (let i = 0; i < toUpdate.length; i += UPDATE_CONCURRENCY) {
+        const chunk = toUpdate.slice(i, i + UPDATE_CONCURRENCY);
+        await Promise.all(chunk.map((update) => deps.updateMember(update)));
+        mutated = true;
+      }
+
+      if (missingActiveIds.length > 0) {
+        await deps.markMembersAlumni(missingActiveIds, syncedAt);
+        mutated = true;
+      }
+
+      await deps.recordSyncLog({
+        triggeredBy: options.triggeredBy,
+        adminId,
+        status: 'success',
+        addedCount: toInsert.length,
+        updatedCount: toUpdate.length,
+        movedToAlumniCount: missingActiveIds.length,
+        errorMessage: null,
+      });
+
+      return {
+        ok: true,
+        status: 'success',
+        addedCount: toInsert.length,
+        updatedCount: toUpdate.length,
+        movedToAlumniCount: missingActiveIds.length,
+        totalSheetMembers: parsedMembers.length,
+        errorMessage: null,
+      };
+    } finally {
+      if (mutated) {
+        invalidateInternalCache('member-auth', 'internal-directory');
+      }
     }
-
-    const UPDATE_CONCURRENCY = 10;
-    for (let i = 0; i < toUpdate.length; i += UPDATE_CONCURRENCY) {
-      const chunk = toUpdate.slice(i, i + UPDATE_CONCURRENCY);
-      await Promise.all(chunk.map((update) => deps.updateMember(update)));
-    }
-
-    if (missingActiveIds.length > 0) {
-      await deps.markMembersAlumni(missingActiveIds, syncedAt);
-    }
-
-    await deps.recordSyncLog({
-      triggeredBy: options.triggeredBy,
-      adminId,
-      status: 'success',
-      addedCount: toInsert.length,
-      updatedCount: toUpdate.length,
-      movedToAlumniCount: missingActiveIds.length,
-      errorMessage: null,
-    });
-
-    invalidateInternalCache('member-auth', 'internal-directory');
-
-    return {
-      ok: true,
-      status: 'success',
-      addedCount: toInsert.length,
-      updatedCount: toUpdate.length,
-      movedToAlumniCount: missingActiveIds.length,
-      totalSheetMembers: parsedMembers.length,
-      errorMessage: null,
-    };
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Unexpected database error during whitelist sync';

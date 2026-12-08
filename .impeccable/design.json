@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T08:47:35.000Z",
+  "title": "Design System: UET AI Hub",
+  "extensions": {
+    "colorMeta": {
+      "paper-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Paper Canvas",
+        "canonical": "oklch(98% 0.006 90)",
+        "tonalRamp": ["#1C1B18", "#35332E", "#524F48", "#757168", "#A39E93", "#D2CEC5", "#ECEAE3", "#FAF9F6"]
+      },
+      "paper-surface": {
+        "role": "neutral",
+        "displayName": "Pure Editorial Surface",
+        "canonical": "oklch(100% 0 0)",
+        "tonalRamp": ["#111827", "#2A303C", "#4B5563", "#6B7280", "#9CA3AF", "#D1D5DB", "#F3F4F6", "#FFFFFF"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Monograph Ink",
+        "canonical": "oklch(21% 0.025 256)",
+        "tonalRamp": ["#0B0F19", "#111827", "#242D3D", "#3D4759", "#606B7D", "#8B95A5", "#C2C9D4", "#EEF1F5"]
+      },
+      "institutional-navy": {
+        "role": "primary",
+        "displayName": "Institutional Navy",
+        "canonical": "oklch(35% 0.075 248)",
+        "tonalRamp": ["#0E1C2E", "#152A45", "#1E3A5F", "#2B5B94", "#477BB8", "#7CB0E8", "#B8D4F4", "#EAF0F6"]
+      },
+      "deep-cyan-teal": {
+        "role": "secondary",
+        "displayName": "Deep Cyan-Teal",
+        "canonical": "oklch(50% 0.095 212)",
+        "tonalRamp": ["#072E3B", "#0B5C73", "#0E7490", "#1795B3", "#36B7CE", "#75D6E3", "#B8EBF1", "#E6F4F7"]
+      },
+      "scholarly-gold": {
+        "role": "tertiary",
+        "displayName": "Scholarly Gold",
+        "canonical": "oklch(49% 0.125 72)",
+        "tonalRamp": ["#331D00", "#5C3500", "#7C4700", "#9A5B04", "#C97D0C", "#F5B942", "#FCD77F", "#FEF6E4"]
+      },
+      "nocturne-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Charcoal Canvas",
+        "canonical": "oklch(17.5% 0.005 70)",
+        "tonalRamp": ["#0C0B0A", "#121110", "#1A1917", "#23211E", "#2F2D29", "#46433D", "#78736A", "#B5AFA6"]
+      },
+      "luminous-teal": {
+        "role": "secondary",
+        "displayName": "Muted Slate-Cerulean",
+        "canonical": "oklch(70% 0.055 228)",
+        "tonalRamp": ["#131C21", "#1B252A", "#2C424E", "#416173", "#5D8398", "#7BA7BC", "#99BFD1", "#D4E4EC"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Newsreader Display", "purpose": "Hero headlines and landing page section titles." },
+      "headline": { "displayName": "Newsreader Headline", "purpose": "Major section titles and article H1 headings." },
+      "title": { "displayName": "Editorial Title", "purpose": "Card titles (Newsreader on Public/Read; Be Vietnam Pro on CMS/Operate)." },
+      "body": { "displayName": "Be Vietnam Pro Body", "purpose": "Vietnamese-optimized body prose, UI labels, forms, and navigation." },
+      "label": { "displayName": "Section Kicker", "purpose": "Uppercase eyebrows and structured navigation labels." },
+      "mono": { "displayName": "JetBrains Mono", "purpose": "Department codes, years, tabular metrics, and code blocks." }
+    },
+    "shadows": [
+      { "name": "card-hover-light", "value": "0 8px 24px -12px rgba(17, 24, 39, 0.12)", "purpose": "Subtle hover lift for interactive cards in Light Mode." },
+      { "name": "card-hover-dark", "value": "0 10px 28px -10px rgba(0, 0, 0, 0.55)", "purpose": "Hover elevation for interactive cards in Dark Mode." },
+      { "name": "popover-light", "value": "0 18px 40px -16px rgba(17, 24, 39, 0.18)", "purpose": "Floating menus, NotificationBell popover, and modals in Light Mode." },
+      { "name": "popover-dark", "value": "0 20px 44px -14px rgba(0, 0, 0, 0.72)", "purpose": "Floating menus and modals in Dark Mode." }
+    ],
+    "motion": [
+      { "name": "ease-editorial", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Crisp decelerating curve for hover lifts, drawers, and theme transitions." },
+      { "name": "duration-fast", "value": "160ms", "purpose": "Color, border, and link hover transitions." },
+      { "name": "duration-standard", "value": "240ms", "purpose": "Card hover elevation and disclosure panels; disabled under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary Institutional Navy CTA with 44px hit target and visible cyan-teal focus ring.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\"><span>Khám phá dự án</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 6px; border: 1px solid transparent; background: #1E3A5F; color: #FFFFFF; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #152A45; } .ds-btn-primary:focus-visible { outline: 2px solid #0E7490; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Outline Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary action button framed by strong editorial hairline border.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" ry=\"2\"/><line x1=\"16\" x2=\"16\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"2\" y2=\"6\"/><line x1=\"3\" x2=\"21\" y1=\"10\" y2=\"10\"/></svg><span>Sự kiện mới nhất</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 6px; border: 1px solid #CBC6BC; background: #FFFFFF; color: #111827; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; } .ds-btn-secondary:hover { border-color: #1E3A5F; background: #F2F0EA; color: #1E3A5F; } .ds-btn-secondary:focus-visible { outline: 2px solid #0E7490; outline-offset: 2px; }"
+    },
+    {
+      "name": "Editorial Monograph Card",
+      "kind": "card",
+      "refersTo": "card-editorial",
+      "description": "Flat-by-default paper surface card with 1px hairline border and subtle hover lift.",
+      "html": "<article class=\"ds-card-editorial\"><div class=\"ds-card-meta\"><span class=\"ds-chip-meta\">RESEARCH · 2026</span></div><h3 class=\"ds-card-title\">Tối ưu suy luận mô hình ngôn ngữ tiếng Việt trên phần cứng biên</h3><p class=\"ds-card-desc\">Nghiên cứu lượng tử hóa và tinh chỉnh hiệu quả tham số do tiểu ban Học thuật UET AI thực hiện.</p></article>",
+      "css": ".ds-card-editorial { border-radius: 10px; border: 1px solid #E5E2DC; background: #FFFFFF; padding: 24px; color: #111827; transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease, box-shadow 240ms ease; } .ds-card-editorial:hover { transform: translateY(-2px); border-color: #CBC6BC; box-shadow: 0 8px 24px -12px rgba(17, 24, 39, 0.12); } .ds-card-meta { margin-bottom: 12px; } .ds-card-title { margin: 0 0 8px; font-family: 'Newsreader', Georgia, serif; font-size: 20px; font-weight: 600; line-height: 1.32; color: #111827; } .ds-card-desc { margin: 0; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 14px; line-height: 1.65; color: #4B5563; }"
+    },
+    {
+      "name": "Editorial Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Accessible 44px form input with crisp hairline stroke and deep cyan-teal focus ring.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-field-label\" for=\"ds-search-input\">Tìm kiếm bài viết &amp; sự kiện</label><input id=\"ds-search-input\" class=\"ds-input-field\" type=\"search\" placeholder=\"Nhập tên đề tài, workshop hoặc từ khóa...\" /></div>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font-family: 'Be Vietnam Pro', system-ui, sans-serif; } .ds-field-label { font-size: 13px; font-weight: 600; color: #111827; } .ds-input-field { min-height: 44px; padding: 10px 14px; border-radius: 6px; border: 1px solid #CBC6BC; background: #FFFFFF; color: #111827; font-size: 15px; transition: border-color 160ms ease; } .ds-input-field::placeholder { color: #6B7280; } .ds-input-field:focus-visible { border-color: #0E7490; outline: 2px solid #0E7490; outline-offset: 2px; }"
+    },
+    {
+      "name": "Technical Metadata Chip",
+      "kind": "chip",
+      "refersTo": "chip-meta",
+      "description": "JetBrains Mono chip for domain tags, years, and department identifiers.",
+      "html": "<span class=\"ds-chip-meta\">AI_RESEARCH · 2026</span>",
+      "css": ".ds-chip-meta { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 6px; border: 1px solid #BAE3EC; background: #E6F4F7; color: #0B5C73; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; }"
+    },
+    {
+      "name": "Top Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav-link-active",
+      "description": "Editorial sticky header pairing 5 Vietnamese nav links with 44px Light/Dark mode toggle.",
+      "html": "<header class=\"ds-nav-bar\"><span class=\"ds-nav-brand\">UET <span>AI</span></span><nav class=\"ds-nav-links\" aria-label=\"Điều hướng mẫu\"><a href=\"#\" class=\"ds-nav-link ds-nav-link-active\">Trang chủ</a><a href=\"#\" class=\"ds-nav-link\">Giới thiệu</a><a href=\"#\" class=\"ds-nav-link\">Sự kiện</a><a href=\"#\" class=\"ds-nav-link\">Dự án</a><a href=\"#\" class=\"ds-nav-link\">Đối tác</a></nav><button type=\"button\" class=\"ds-theme-toggle\" aria-label=\"Chuyển giao diện sáng tối\" aria-pressed=\"false\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/></svg></button></header>",
+      "css": ".ds-nav-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px; border-bottom: 1px solid #E5E2DC; background: #FFFFFF; font-family: 'Be Vietnam Pro', system-ui, sans-serif; } .ds-nav-brand { font-family: 'Newsreader', Georgia, serif; font-size: 18px; font-weight: 700; color: #111827; } .ds-nav-brand span { color: #0E7490; } .ds-nav-links { display: flex; align-items: center; gap: 4px; } .ds-nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 6px; font-size: 14px; font-weight: 500; color: #4B5563; text-decoration: none; transition: background-color 160ms ease, color 160ms ease; } .ds-nav-link:hover { background: #F2F0EA; color: #111827; } .ds-nav-link-active { background: #EAF0F6; color: #1E3A5F; font-weight: 600; } .ds-theme-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 6px; border: 1px solid #E5E2DC; background: #FAF9F6; color: #111827; cursor: pointer; } .ds-theme-toggle:focus-visible { outline: 2px solid #0E7490; outline-offset: 2px; }"
+    },
+    {
+      "name": "Academic Monograph Callout",
+      "kind": "custom",
+      "description": "Left-accented editorial notice block for recruitment banners and research callouts.",
+      "html": "<aside class=\"ds-callout-academic\"><p class=\"ds-callout-kicker\">THÔNG BÁO HỌC THUẬT</p><p class=\"ds-callout-body\">Trình đọc hỗ trợ Markdown chuẩn học thuật, công thức toán LaTeX (KaTeX) và tô sáng mã nguồn tự động theo chế độ Sáng / Tối.</p></aside>",
+      "css": ".ds-callout-academic { border-radius: 0 10px 10px 0; border: 1px solid #E5E2DC; border-left: 4px solid #1E3A5F; background: #F2F0EA; padding: 16px 20px; font-family: 'Be Vietnam Pro', system-ui, sans-serif; } .ds-callout-kicker { margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #1E3A5F; } .ds-callout-body { margin: 0; font-size: 14px; line-height: 1.65; color: #111827; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Editorial AI Monograph",
+    "overview": "UET AI Hub mang ngôn ngữ thị giác của một ấn phẩm chuyên khảo khoa học và công nghệ đương đại: kỷ luật lưới biên tập, nhịp điệu chữ rõ ràng, bề mặt giấy ấm ở Light Mode và mực tối sâu ở Dark Mode. Thiết kế không chạy theo hiệu ứng hào nhoáng kiểu neon sci-fi đại trà, mà làm nổi bật chiều sâu học thuật của Trường Đại học Công nghệ - ĐHQGHN song hành cùng tính thực chiến của các sản phẩm AI, trò chơi tương tác và hệ thống vận hành nội bộ.\n\nHệ thống tách bạch rõ ba chế độ bề mặt để mỗi tuyến trang phục vụ đúng mục tiêu: Persuade cho Trang chủ và trang giới thiệu/đối tác; Read cho chi tiết dự án và bài viết học thuật; Operate cho CMS biên tập và Cuộc thi Thiết kế Logo. Toàn bộ bảng màu chủ động độc lập với logo tạm thời hiện tại để sẵn sàng khi CLB thay biểu trưng chính thức sau cuộc thi.",
+    "keyCharacteristics": [
+      "Bảng màu hai chế độ hoàn chỉnh (Warm Paper cho Light Mode và Nocturne Monograph cho Dark Mode) đạt tương phản WCAG AA trên mọi cấp văn bản và điều khiển.",
+      "Bộ ba kiểu chữ có chủ đích hỗ trợ đầy đủ dấu tiếng Việt: Newsreader (tiếng nói biên tập), Be Vietnam Pro (đọc hiểu và thao tác), và JetBrains Mono (mã định danh, số liệu, code).",
+      "Phân tầng không gian phẳng mặc định (1px hairline rules và chuyển sắc độ bề mặt), chỉ nâng bóng nhẹ khi hover hoặc mở popover.",
+      "Trình đọc học thuật hỗ trợ Shiki dual-theme (github-light + github-dark-dimmed) và công thức KaTeX thích ứng theo theme.",
+      "Hệ thống nhận diện tách rời khỏi sắc cyan neon của logo tạm thời và giữ sân khấu nền trung tính cho các bài dự thi Cuộc thi Logo."
+    ],
+    "rules": [
+      {
+        "name": "The Paper & Ink Rule",
+        "body": "Nền trang công khai ưu tiên tông giấy ấm (paper-canvas) hoặc mực đêm (nocturne-canvas) thay vì trắng lạnh hay đen tuyệt đối #000000, tạo độ tương phản tự nhiên cho đọc sâu.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dual-Mode Contrast Parity Rule",
+        "body": "Mọi token chữ, đường viền và trạng thái hover/focus/disabled đều phải đạt chuẩn tương phản WCAG AA (>= 4.5:1 cho chữ thường, >= 3:1 cho thành phần UI) độc lập ở cả Light Mode lẫn Dark Mode.",
+        "section": "colors"
+      },
+      {
+        "name": "The Logo-Agnostic Palette Rule",
+        "body": "Không trích màu neon từ logo tạm thời làm màu chủ đạo hoặc màu nhấn giao diện; bảng màu Navy + Cyan-Teal + Gold đứng vững ngay cả khi CLB thay logo mới.",
+        "section": "colors"
+      },
+      {
+        "name": "The Serif-for-Voice, Sans-for-Work Rule",
+        "body": "Dùng Newsreader cho tiếng nói biên tập và tiêu đề bài viết; chuyển toàn bộ nhãn điều khiển, biểu mẫu và bảng thao tác ở /quan-tri sang Be Vietnam Pro để tối ưu tốc độ quét mắt.",
+        "section": "typography"
+      },
+      {
+        "name": "The 68ch Monograph Measure Rule",
+        "body": "Cột đọc học thuật (MarkdownArticle) không bao giờ giãn quá 740px (~68ch), giữ nhịp đọc thoải mái trên màn hình rộng.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline-First Rule",
+        "body": "Bề mặt mặc định phải phẳng; ranh giới giữa các vùng thông tin được định nghĩa bằng đường kẻ 1px sắc nét và bước nhảy sắc độ nền (canvas -> surface -> subtle), không dùng bóng đổ để trang trí tĩnh.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do sử dụng cặp font Newsreader + Be Vietnam Pro + JetBrains Mono với subset vietnamese đầy đủ và giữ độ rộng cột bài viết tối đa 740px (~68ch).",
+      "Do kiểm tra độc lập độ tương phản WCAG AA (>= 4.5:1 chữ thường, >= 3:1 UI) trên cả Warm Paper Light Mode và Nocturne Dark Mode trước khi bàn giao.",
+      "Do nâng cấp Shiki trong trình đọc Markdown sang dual-theme (github-light + github-dark-dimmed) và gắn script chống chớp sáng (anti-FOUC) cho Theme Toggle.",
+      "Do giữ ClubLogo tách biệt khỏi bảng màu thương hiệu chính và đặt bài thi Logo Contest trên nền trình bày trung tính.",
+      "Do giữ nguyên toàn bộ icon từ lucide-react (SVG) với vùng chạm >= 44×44px và :focus-visible 2px."
+    ],
+    "donts": [
+      "Don't dùng màu cyan neon #00FFFF từ logo tạm thời làm màu nền, màu chữ hoặc màu nhấn giao diện.",
+      "Don't giữ lại bảng màu Tailwind mặc định #0284C7 / Slate generic hoặc Shiki một theme github-light khi bật Dark Mode.",
+      "Don't dùng emoji làm icon điều hướng, nút thao tác hay tiêu đề danh mục.",
+      "Don't dùng tiêu đề serif Newsreader cho các bảng dày đặc, nhãn form hoặc màn hình thao tác nhanh trong CMS /quan-tri.",
+      "Don't làm thay đổi độ dài vùng chứa khi hover (tránh scale lớn gây xô lệch layout) và luôn tôn trọng prefers-reduced-motion: reduce."
+    ]
+  }
+}

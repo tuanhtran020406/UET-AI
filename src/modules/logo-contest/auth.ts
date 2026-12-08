@@ -1,6 +1,5 @@
 import {
   canJoinInternalEvent,
-  canScoreAsBcn,
   getCoreAdminSession,
   getCoreMemberSession,
   type CoreAdminSession,
@@ -130,7 +129,9 @@ export function assertCanParticipate(viewer: LogoContestViewer): CoreMemberSessi
 }
 
 /**
- * Enforces contest operations eligibility (`admin` or active `isBcn` member).
+ * Enforces contest operations eligibility strictly to Hidden Admin Gate admins (`viewer.admin`).
+ * BCN members (`isBcn === true`) do not have contest configuration, phase transition, or screening privileges;
+ * their elevated role is strictly R1 voting limit and R2 BCN scoring.
  * Preserves `memberUserId` when a dual-session browser holds both `admin` and `member` cookies
  * so self-conflict checks cannot be bypassed.
  */
@@ -152,17 +153,6 @@ export function assertCanOperateContest(viewer: LogoContestViewer): ContestOpera
     };
   }
 
-  if (canScoreAsBcn(viewer.member) && viewer.member) {
-    return {
-      actorType: 'bcn',
-      actorId: viewer.member.userId,
-      actorLabel: viewer.member.positionLabel
-        ? `BCN (${viewer.member.positionLabel})`
-        : `BCN (${viewer.member.fullName})`,
-      memberUserId: viewer.member.userId,
-    };
-  }
-
   if (viewer.member?.status === 'locked') {
     throw new LogoContestError(
       'Tài khoản thành viên đã bị khóa',
@@ -172,9 +162,9 @@ export function assertCanOperateContest(viewer: LogoContestViewer): ContestOpera
   }
 
   throw new LogoContestError(
-    'Chỉ thành viên Ban Chủ nhiệm hoặc Quản trị viên mới có quyền điều hành cuộc thi',
+    'Chỉ Quản trị viên (Admin) mới có quyền điều hành và duyệt sơ loại cuộc thi',
     403,
-    'BCN_OR_ADMIN_REQUIRED',
+    'ADMIN_REQUIRED',
   );
 }
 

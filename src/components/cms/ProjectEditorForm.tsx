@@ -50,7 +50,7 @@ function createEmptyProjectDraft(): ProjectDraft {
     demoOrPlayUrl: '',
     paperUrl: '',
     isFeatured: false,
-    isPublished: false,
+    isPublished: true,
   };
 }
 
@@ -211,9 +211,9 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Sidebar list */}
       <section className="space-y-4 lg:col-span-4">
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#1E293B]">
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">
               Danh mục ({projects.length})
             </h2>
             <button
@@ -222,7 +222,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
                 setFeedback(null);
                 setDraft(createEmptyProjectDraft());
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 text-sm font-semibold text-white hover:bg-[#0369A1]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-sm font-semibold text-white hover:bg-[var(--brand-primary-hover)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Tạo mới</span>
@@ -255,23 +255,23 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
                   }}
                   className={`w-full rounded-xl border p-3 text-left transition-colors ${
                     selected
-                      ? 'border-[#0284C7] bg-[#E0F2FE]/50'
-                      : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-sky-300'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-primary-soft)]/50'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--brand-primary)]'
                   }`}
                 >
-                  <p className="line-clamp-2 text-sm font-semibold text-[#1E293B]">
+                  <p className="line-clamp-2 text-sm font-semibold text-[var(--ink-primary)]">
                     {project.title}
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="rounded-full bg-white px-2 py-0.5 font-medium text-[#0369A1] ring-1 ring-[#E2E8F0]">
+                    <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--brand-primary-ink)] ring-1 ring-[var(--border-hairline)]">
                       {CATEGORY_LABELS[project.category]}
                     </span>
-                    <span className="text-[#475569]">{project.year}</span>
+                    <span className="text-[var(--ink-secondary)]">{project.year}</span>
                     <span
                       className={`rounded-full px-2 py-0.5 font-medium ${
                         project.isPublished
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'bg-[var(--status-success-soft)] text-[var(--status-success)]'
+                          : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
                       }`}
                     >
                       {project.isPublished ? 'Đã xuất bản' : 'Bản nháp'}
@@ -281,7 +281,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
               );
             })}
             {filteredProjects.length === 0 ? (
-              <p className="py-4 text-center text-sm text-[#475569]">Chưa có mục nào.</p>
+              <p className="py-4 text-center text-sm text-[var(--ink-secondary)]">Chưa có mục nào.</p>
             ) : null}
           </div>
         </div>
@@ -291,14 +291,14 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
       <section className="lg:col-span-8">
         <form
           onSubmit={handleSubmit}
-          className="space-y-6 rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6"
+          className="space-y-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
             <div>
-              <h2 className="text-lg font-bold text-[#1E293B]">
+              <h2 className="text-lg font-bold text-[var(--ink-primary)]">
                 {draft.id ? 'Chỉnh sửa mục trưng bày' : 'Thêm dự án / thành tích / trò chơi'}
               </h2>
-              <p className="text-xs text-[#475569]">
+              <p className="text-xs text-[var(--ink-secondary)]">
                 Biểu mẫu tự điều chỉnh trường dữ liệu phù hợp theo từng nhóm nội dung.
               </p>
             </div>
@@ -307,7 +307,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
                 type="button"
                 onClick={handleDelete}
                 disabled={isDeleting}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--status-danger)]/30 bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 <span>{isDeleting ? 'Đang xóa...' : 'Xóa'}</span>
@@ -320,8 +320,8 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
               role="alert"
               className={`rounded-xl border px-4 py-3 text-sm font-medium ${
                 feedback.type === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-red-200 bg-red-50 text-red-700'
+                  ? 'border-[var(--status-success)]/30 bg-[var(--status-success-soft)] text-[var(--status-success)]'
+                  : 'border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] text-[var(--status-danger)]'
               }`}
             >
               {feedback.message}
@@ -330,7 +330,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Phân loại (Category) *
               </label>
               <select
@@ -351,7 +351,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Năm thực hiện *
               </label>
               <input
@@ -368,7 +368,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Tiêu đề *</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Tiêu đề *</label>
               <input
                 type="text"
                 required
@@ -387,7 +387,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Slug URL *</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Slug URL *</label>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -400,7 +400,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
                 <button
                   type="button"
                   onClick={() => setDraft((prev) => ({ ...prev, slug: toSlug(prev.title) }))}
-                  className="min-h-[44px] shrink-0 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-semibold text-[#475569] hover:text-[#1E293B]"
+                  className="min-h-[44px] shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
                   Tạo slug
                 </button>
@@ -408,7 +408,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Thẻ lĩnh vực (phân tách dấu phẩy)
               </label>
               <input
@@ -421,7 +421,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Nhóm tác giả / Thành viên thực hiện
               </label>
               <input
@@ -435,7 +435,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
 
             {showVenue ? (
               <div>
-                <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+                <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                   {draft.category === 'research' ? 'Hội nghị / Tạp chí' : 'Tên cuộc thi / Giải'}
                 </label>
                 <input
@@ -456,7 +456,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
 
             {showAwardRank ? (
               <div>
-                <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+                <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                   Thứ hạng / Giải thưởng
                 </label>
                 <input
@@ -470,7 +470,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             ) : null}
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 {draft.category === 'game'
                   ? 'Liên kết chơi trò chơi / Demo * (Bắt buộc)'
                   : 'Liên kết Demo / Trải nghiệm'}
@@ -486,7 +486,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Liên kết mã nguồn (GitHub)
               </label>
               <input
@@ -500,7 +500,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
 
             {showPaperUrl ? (
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+                <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                   Liên kết bài báo (Paper / arXiv)
                 </label>
                 <input
@@ -514,22 +514,22 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             ) : null}
 
             <div className="flex flex-wrap gap-6 sm:col-span-2">
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[#1E293B]">
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[var(--ink-primary)]">
                 <input
                   type="checkbox"
                   checked={draft.isPublished}
                   onChange={(e) => setDraft((prev) => ({ ...prev, isPublished: e.target.checked }))}
-                  className="h-4 w-4 rounded border-[#CBD5E1] text-[#0284C7]"
+                  className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-teal)]"
                 />
                 <span>Xuất bản công khai (Published)</span>
               </label>
 
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[#1E293B]">
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm font-medium text-[var(--ink-primary)]">
                 <input
                   type="checkbox"
                   checked={draft.isFeatured}
                   onChange={(e) => setDraft((prev) => ({ ...prev, isFeatured: e.target.checked }))}
-                  className="h-4 w-4 rounded border-[#CBD5E1] text-[#0284C7]"
+                  className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-teal)]"
                 />
                 <span>Nổi bật trên Trang chủ</span>
               </label>
@@ -546,7 +546,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
 
           <div className="space-y-4">
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">Tóm tắt</label>
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">Tóm tắt</label>
               <textarea
                 rows={2}
                 value={draft.summary}
@@ -556,7 +556,7 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-[#1E293B]">
+              <label className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
                 Bài viết chi tiết (Markdown & LaTeX)
               </label>
               <textarea
@@ -568,11 +568,11 @@ export function ProjectEditorForm({ initialProjects }: ProjectEditorFormProps) {
             </div>
           </div>
 
-          <div className="flex justify-end border-t border-[#E2E8F0] pt-4">
+          <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0284C7] px-5 text-sm font-semibold text-white hover:bg-[#0369A1] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
               <span>{isSaving ? 'Đang lưu...' : draft.id ? 'Cập nhật' : 'Tạo mới'}</span>

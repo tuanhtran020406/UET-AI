@@ -50,7 +50,7 @@ const serverEnvSchema = z.object({
     .optional()
     .transform((value) => {
       const trimmed = value?.trim();
-      return trimmed && trimmed.length > 0 ? trimmed : 'Sheet1!A:F';
+      return trimmed && trimmed.length > 0 ? trimmed : 'Sheet1!A:G';
     }),
 });
 

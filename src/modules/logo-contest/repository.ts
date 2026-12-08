@@ -1,12 +1,28 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import type {
-  AuditLogRow,
-  BcnScoreRow,
-  ContestRow,
-  SubmissionRow,
-  VoteRound,
-  VoteRow,
+import {
+  LogoContestError,
+  type AuditLogRow,
+  type BcnScoreRow,
+  type ContestPhase,
+  type ContestRow,
+  type FinalSnapshotData,
+  type SubmissionRow,
+  type VoteRound,
+  type VoteRow,
 } from '@/modules/logo-contest/types';
+
+export type PublishedContestSummaryRow = {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  prize_summary?: string;
+  published_at: string | null;
+  finalist_quota?: number | null;
+  winner_submission_id?: string | null;
+  final_snapshot_json?: FinalSnapshotData | null;
+  created_at?: string;
+};
 
 export type ContestUpdatePatch = Partial<
   Omit<ContestRow, 'id' | 'slug' | 'created_at' | 'updated_at'>
@@ -50,9 +66,25 @@ export type InsertAuditLogInput = {
   details_json: Record<string, unknown>;
 };
 
+export type CreateContestInput = {
+  slug: string;
+  title: string;
+  description: string;
+  prize_summary: string;
+  phase: ContestPhase;
+};
+
 export interface LogoContestRepo {
   findContestBySlug(slug: string): Promise<ContestRow | null>;
+  listPublishedContests?(): Promise<PublishedContestSummaryRow[]>;
+  createContest?(input: CreateContestInput): Promise<ContestRow>;
+  updateContestSlug?(contestId: string, newSlug: string): Promise<ContestRow>;
   updateContest(contestId: string, patch: ContestUpdatePatch): Promise<ContestRow>;
+  updateContestIfPhase?(
+    contestId: string,
+    expectedPhase: ContestPhase,
+    patch: ContestUpdatePatch,
+  ): Promise<ContestRow | null>;
   listSubmissions(contestId: string, opts?: { includeDeleted?: boolean }): Promise<SubmissionRow[]>;
   findSubmissionById(contestId: string, submissionId: string): Promise<SubmissionRow | null>;
   countMemberSubmissions(contestId: string, authorMemberId: string): Promise<number>;
@@ -67,6 +99,11 @@ export interface LogoContestRepo {
     updates: Array<{ id: string; patch: SubmissionUpdatePatch }>,
   ): Promise<void>;
   listVotes(contestId: string, round: VoteRound, voterMemberId?: string): Promise<VoteRow[]>;
+  countSubmissionVotes?(
+    contestId: string,
+    round: VoteRound,
+    submissionId: string,
+  ): Promise<number>;
   insertVote(input: InsertVoteInput): Promise<VoteRow>;
   deleteVote(contestId: string, voteId: string): Promise<void>;
   listBcnScores(contestId: string): Promise<BcnScoreRow[]>;
@@ -115,6 +152,29 @@ function normalizeBcnScoreRow(raw: Record<string, unknown>): BcnScoreRow {
   };
 }
 
+const SUPABASE_PAGE_SIZE = 1000;
+
+async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+  }>,
+  errorPrefix: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += SUPABASE_PAGE_SIZE) {
+    const { data, error } = await fetchPage(from, from + SUPABASE_PAGE_SIZE - 1);
+    if (error) {
+      throw new Error(`${errorPrefix}: ${error.message}`);
+    }
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < SUPABASE_PAGE_SIZE) {
+      return rows;
+    }
+  }
+}
+
 /**
  * Creates a server-side Supabase repository for Logo Contest plugin tables using `service_role`.
  */
@@ -134,6 +194,57 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
       return (data as ContestRow | null) ?? null;
     },
 
+    async listPublishedContests(): Promise<PublishedContestSummaryRow[]> {
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from('logo_contest_contests')
+        .select(
+          'id, slug, title, description, prize_summary, published_at, finalist_quota, winner_submission_id, final_snapshot_json, created_at',
+        )
+        .eq('phase', 'published')
+        .order('published_at', { ascending: false });
+
+      if (error) {
+        throw new Error(`Không thể tải danh sách mùa giải đã công bố: ${error.message}`);
+      }
+      return (data ?? []) as PublishedContestSummaryRow[];
+    },
+
+    async createContest(input: CreateContestInput): Promise<ContestRow> {
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from('logo_contest_contests')
+        .insert({
+          slug: input.slug,
+          title: input.title,
+          description: input.description,
+          prize_summary: input.prize_summary,
+          phase: input.phase,
+        })
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        throw new Error(`Không thể tạo mùa cuộc thi mới: ${error?.message ?? 'missing data'}`);
+      }
+      return data as ContestRow;
+    },
+
+    async updateContestSlug(contestId: string, newSlug: string): Promise<ContestRow> {
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from('logo_contest_contests')
+        .update({ slug: newSlug })
+        .eq('id', contestId)
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        throw new Error(`Không thể lưu trữ slug cuộc thi cũ: ${error?.message ?? 'missing data'}`);
+      }
+      return data as ContestRow;
+    },
+
     async updateContest(contestId: string, patch: ContestUpdatePatch): Promise<ContestRow> {
       const supabase = createSupabaseAdminClient();
       const { data, error } = await supabase
@@ -149,25 +260,45 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
       return data as ContestRow;
     },
 
+    async updateContestIfPhase(
+      contestId: string,
+      expectedPhase: ContestPhase,
+      patch: ContestUpdatePatch,
+    ): Promise<ContestRow | null> {
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from('logo_contest_contests')
+        .update(patch)
+        .eq('id', contestId)
+        .eq('phase', expectedPhase)
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Không thể cập nhật giai đoạn cuộc thi: ${error.message}`);
+      }
+      return (data as ContestRow | null) ?? null;
+    },
+
     async listSubmissions(
       contestId: string,
       opts?: { includeDeleted?: boolean },
     ): Promise<SubmissionRow[]> {
       const supabase = createSupabaseAdminClient();
-      let query = supabase
-        .from('logo_contest_submissions')
-        .select('*')
-        .eq('contest_id', contestId);
-
-      if (!opts?.includeDeleted) {
-        query = query.is('deleted_at', null);
-      }
-
-      const { data, error } = await query.order('created_at', { ascending: true });
-      if (error) {
-        throw new Error(`Không thể tải danh sách bài dự thi: ${error.message}`);
-      }
-      return (data ?? []).map((row) => normalizeSubmissionRow(row as Record<string, unknown>));
+      const rows = await fetchAllPages<Record<string, unknown>>(
+        (from, to) => {
+          let query = supabase
+            .from('logo_contest_submissions')
+            .select('*')
+            .eq('contest_id', contestId);
+          if (!opts?.includeDeleted) {
+            query = query.is('deleted_at', null);
+          }
+          return query.order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to);
+        },
+        'Không thể tải danh sách bài dự thi',
+      );
+      return rows.map((row) => normalizeSubmissionRow(row));
     },
 
     async findSubmissionById(
@@ -184,6 +315,9 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
         .maybeSingle();
 
       if (error) {
+        if (error.code === '22P02') {
+          return null;
+        }
         throw new Error(`Không thể tìm bài dự thi: ${error.message}`);
       }
       return data ? normalizeSubmissionRow(data as Record<string, unknown>) : null;
@@ -275,21 +409,44 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
       voterMemberId?: string,
     ): Promise<VoteRow[]> {
       const supabase = createSupabaseAdminClient();
-      let query = supabase
+      return fetchAllPages<VoteRow>(
+        (from, to) => {
+          let query = supabase
+            .from('logo_contest_votes')
+            .select('*')
+            .eq('contest_id', contestId)
+            .eq('round', round);
+
+          if (voterMemberId !== undefined) {
+            query = query.eq('voter_member_id', voterMemberId);
+          }
+
+          return query
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to);
+        },
+        'Không thể tải danh sách bình chọn',
+      );
+    },
+
+    async countSubmissionVotes(
+      contestId: string,
+      round: VoteRound,
+      submissionId: string,
+    ): Promise<number> {
+      const supabase = createSupabaseAdminClient();
+      const { count, error } = await supabase
         .from('logo_contest_votes')
-        .select('*')
+        .select('id', { count: 'exact', head: true })
         .eq('contest_id', contestId)
-        .eq('round', round);
+        .eq('round', round)
+        .eq('submission_id', submissionId);
 
-      if (voterMemberId !== undefined) {
-        query = query.eq('voter_member_id', voterMemberId);
-      }
-
-      const { data, error } = await query;
       if (error) {
-        throw new Error(`Không thể tải danh sách bình chọn: ${error.message}`);
+        throw new Error(`Không thể đếm lượt bình chọn: ${error.message}`);
       }
-      return (data ?? []) as VoteRow[];
+      return count ?? 0;
     },
 
     async insertVote(input: InsertVoteInput): Promise<VoteRow> {
@@ -301,6 +458,13 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
         .single();
 
       if (error || !data) {
+        if (error?.code === '23505') {
+          throw new LogoContestError(
+            'Lượt bình chọn đã tồn tại hoặc đang được xử lý đồng thời',
+            409,
+            'VOTE_CONFLICT',
+          );
+        }
         throw new Error(`Không thể lưu lượt bình chọn: ${error?.message ?? 'missing data'}`);
       }
       return data as VoteRow;
@@ -321,15 +485,18 @@ export function createSupabaseLogoContestRepo(): LogoContestRepo {
 
     async listBcnScores(contestId: string): Promise<BcnScoreRow[]> {
       const supabase = createSupabaseAdminClient();
-      const { data, error } = await supabase
-        .from('logo_contest_bcn_scores')
-        .select('*')
-        .eq('contest_id', contestId);
-
-      if (error) {
-        throw new Error(`Không thể tải điểm chấm BCN: ${error.message}`);
-      }
-      return (data ?? []).map((row) => normalizeBcnScoreRow(row as Record<string, unknown>));
+      const rows = await fetchAllPages<Record<string, unknown>>(
+        (from, to) =>
+          supabase
+            .from('logo_contest_bcn_scores')
+            .select('*')
+            .eq('contest_id', contestId)
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+        'Không thể tải điểm chấm BCN',
+      );
+      return rows.map((row) => normalizeBcnScoreRow(row));
     },
 
     async upsertBcnScore(input: UpsertBcnScoreInput): Promise<BcnScoreRow> {

@@ -38,6 +38,8 @@ import {
 } from '@/modules/media/storage';
 
 export class EventNotFoundError extends Error {
+  readonly status = 404 as const;
+
   constructor(message = 'Không tìm thấy sự kiện') {
     super(message);
     this.name = 'EventNotFoundError';
@@ -45,6 +47,8 @@ export class EventNotFoundError extends Error {
 }
 
 export class EventConflictError extends Error {
+  readonly status = 409 as const;
+
   constructor(message = 'Slug sự kiện đã tồn tại') {
     super(message);
     this.name = 'EventConflictError';
@@ -401,6 +405,9 @@ export function createSupabaseEventRepo(): EventRepo {
         .maybeSingle<DbEventRowWithResources>();
 
       if (error) {
+        if (error.code === '22P02') {
+          return null;
+        }
         throw new Error(`Không thể tải chi tiết sự kiện: ${error.message}`);
       }
       if (!data) {
@@ -518,6 +525,9 @@ export function createSupabaseEventRepo(): EventRepo {
           .maybeSingle<DbEventRow>();
 
         if (error) {
+          if (error.code === '22P02') {
+            return null;
+          }
           throw new Error(`Không thể tải sự kiện cần cập nhật: ${error.message}`);
         }
 
@@ -545,6 +555,9 @@ export function createSupabaseEventRepo(): EventRepo {
         .maybeSingle<{ id: string }>();
 
       if (error) {
+        if (error.code === '22P02') {
+          return false;
+        }
         throw new Error(`Không thể xóa sự kiện: ${error.message}`);
       }
 
@@ -970,10 +983,17 @@ export async function upsertEvent(
       input.coverImageUrl !== undefined ? input.coverImageUrl : existing.coverImageUrl;
     let nextRecapGallery =
       input.recapGallery !== undefined ? input.recapGallery : existing.recapGallery;
+    let nextSpeakers =
+      input.speakers !== undefined ? input.speakers : existing.speakers;
+
+    const speakerAvatarRefs = nextSpeakers
+      .map((speaker) => speaker.avatarUrl)
+      .filter((url): url is string => Boolean(url));
 
     const mediaRefs = [
       ...(nextCoverImageUrl ? [nextCoverImageUrl] : []),
       ...nextRecapGallery,
+      ...speakerAvatarRefs,
     ];
 
     const visibilityToggled = existing.visibility !== nextVisibility;
@@ -1011,6 +1031,10 @@ export async function upsertEvent(
 
       nextCoverImageUrl = mapMediaRef(nextCoverImageUrl, mapping);
       nextRecapGallery = nextRecapGallery.map((item) => mapping[item.trim()] ?? item);
+      nextSpeakers = nextSpeakers.map((speaker) => ({
+        ...speaker,
+        avatarUrl: mapMediaRef(speaker.avatarUrl ?? null, mapping),
+      }));
     }
 
     const updatePayload: EventUpdatePersistenceData = {
@@ -1023,6 +1047,9 @@ export async function upsertEvent(
     }
     if (input.recapGallery !== undefined || visibilityToggled || hasMismatchedRefs) {
       updatePayload.recapGallery = nextRecapGallery;
+    }
+    if (input.speakers !== undefined || visibilityToggled || hasMismatchedRefs) {
+      updatePayload.speakers = nextSpeakers;
     }
 
     try {
@@ -1064,7 +1091,15 @@ export async function upsertEvent(
 
   let coverImageUrl = parsed.coverImageUrl ?? null;
   let recapGallery = parsed.recapGallery;
-  const mediaRefs = [...(coverImageUrl ? [coverImageUrl] : []), ...recapGallery];
+  let speakers = parsed.speakers;
+  const speakerAvatarRefs = speakers
+    .map((speaker) => speaker.avatarUrl)
+    .filter((url): url is string => Boolean(url));
+  const mediaRefs = [
+    ...(coverImageUrl ? [coverImageUrl] : []),
+    ...recapGallery,
+    ...speakerAvatarRefs,
+  ];
   let createMigrationRollback: {
     refs: string[];
     from: EventVisibility;
@@ -1092,6 +1127,10 @@ export async function upsertEvent(
     }
     coverImageUrl = mapMediaRef(coverImageUrl, mapping);
     recapGallery = recapGallery.map((item) => mapping[item.trim()] ?? item);
+    speakers = speakers.map((speaker) => ({
+      ...speaker,
+      avatarUrl: mapMediaRef(speaker.avatarUrl ?? null, mapping),
+    }));
   }
 
   const createPayload: EventCreatePersistenceData = {
@@ -1109,7 +1148,7 @@ export async function upsertEvent(
     format: parsed.format,
     location: parsed.location ?? null,
     registrationUrl: parsed.registrationUrl ?? null,
-    speakers: parsed.speakers,
+    speakers,
     timeline: parsed.timeline,
     recapMd: parsed.recapMd ?? null,
     recapGallery,

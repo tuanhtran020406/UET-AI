@@ -10,6 +10,7 @@ export type ClubPillar = {
   title: string;
   subtitle?: string | null;
   description: string;
+  imageUrl?: string | null;
 };
 
 export type ClubStat = {
@@ -81,6 +82,9 @@ export const clubPillarSchema = z.object({
   title: z.string().trim().min(1, 'Tên trụ cột không được để trống').max(120),
   subtitle: optionalNullableString(120),
   description: z.string().trim().min(1, 'Mô tả trụ cột không được để trống').max(500),
+  imageUrl: optionalRelativeOrHttpUrlField(
+    'Ảnh minh họa trụ cột phải là https://, http:// hoặc đường dẫn /...',
+  ),
 });
 
 export const clubStatSchema = z.object({
@@ -145,7 +149,15 @@ export type ClubSettingsUpdateInput = z.infer<typeof clubSettingsUpdateSchema>;
 
 export const clubOrgMemberUpsertSchema = z.object({
   fullName: z.string().trim().min(1, 'Họ tên không được để trống').max(150),
-  roleTitle: z.string().trim().min(1, 'Chức danh không được để trống').max(150),
+  roleTitle: z
+    .string()
+    .max(150, 'Chức danh không được vượt quá 150 ký tự')
+    .nullable()
+    .optional()
+    .transform((value) => {
+      const trimmed = value?.trim() ?? '';
+      return trimmed.length > 0 ? trimmed : 'Thành viên';
+    }),
   groupType: z.enum(CLUB_ORG_GROUP_TYPES),
   departmentName: optionalNullableString(150),
   avatarUrl: optionalMediaRefField('Ảnh đại diện không hợp lệ'),

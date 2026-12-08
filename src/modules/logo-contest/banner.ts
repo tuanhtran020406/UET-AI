@@ -1,5 +1,9 @@
+import type { EventSummaryDto } from '@/modules/events/types';
 import type { CoreAdminSession, CoreMemberSession } from '@/modules/plugins';
-import { createSupabaseLogoContestRepo } from './repository';
+import {
+  createSupabaseLogoContestRepo,
+  type PublishedContestSummaryRow,
+} from './repository';
 import {
   DEFAULT_CONTEST_SLUG,
   type ContestPhase,
@@ -28,47 +32,56 @@ type BannerPhaseDisplay = {
 const BANNER_PHASE_DISPLAY: Record<ContestPhase, BannerPhaseDisplay> = {
   draft: {
     label: 'Chuẩn bị mở cổng',
-    badgeClass: 'border-slate-200 bg-slate-100 text-slate-700',
+    badgeClass:
+      'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
     ctaLabel: 'Cấu hình & Mở cuộc thi',
   },
   r1_submission: {
     label: 'Vòng 1: Nộp & Sơ loại',
-    badgeClass: 'border-[#BAE6FD] bg-[#E0F2FE] text-[#0369A1]',
+    badgeClass:
+      'border-[var(--border-strong)] bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)]',
     ctaLabel: 'Nộp bài dự thi ngay',
   },
   r1_voting: {
     label: 'Vòng 1: Bình chọn ẩn danh',
-    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    badgeClass:
+      'border-[var(--status-success)]/30 bg-[var(--status-success-soft)] text-[var(--status-success)]',
     ctaLabel: 'Bình chọn Vòng 1 ngay',
   },
   r1_tiebreak: {
     label: 'Phân xử đồng phiếu Vòng 1',
-    badgeClass: 'border-amber-200 bg-amber-50 text-amber-800',
+    badgeClass:
+      'border-[var(--status-warning)]/30 bg-[var(--status-warning-soft)] text-[var(--status-warning)]',
     ctaLabel: 'Xem tiến độ Vòng 1',
   },
   r2_supplement: {
-    label: 'Vòng 2: Bổ sung SVG & Ý nghĩa',
-    badgeClass: 'border-[#BAE6FD] bg-[#E0F2FE] text-[#0369A1]',
+    label: 'Vòng 2: Bổ sung mô tả logo',
+    badgeClass:
+      'border-[var(--brand-teal)]/30 bg-[var(--brand-teal-soft)] text-[var(--brand-teal)]',
     ctaLabel: 'Vào xem Top Vòng 2',
   },
   r2_voting: {
     label: 'Vòng 2: Chung kết & Chấm điểm',
-    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    badgeClass:
+      'border-[var(--status-success)]/30 bg-[var(--status-success-soft)] text-[var(--status-success)]',
     ctaLabel: 'Vào Chung kết Vòng 2',
   },
   r2_locked: {
     label: 'Đã khóa sổ Vòng 2',
-    badgeClass: 'border-amber-200 bg-amber-50 text-amber-800',
+    badgeClass:
+      'border-[var(--status-warning)]/30 bg-[var(--status-warning-soft)] text-[var(--status-warning)]',
     ctaLabel: 'Xem tiến độ Chung kết',
   },
   final_tiebreak: {
     label: 'Vòng phụ Tie-break 24 giờ',
-    badgeClass: 'border-rose-200 bg-rose-50 text-rose-700',
+    badgeClass:
+      'border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] text-[var(--status-danger)]',
     ctaLabel: 'Bình chọn Tie-break 24h',
   },
   published: {
     label: 'Đã công bố kết quả',
-    badgeClass: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+    badgeClass:
+      'border-[var(--accent-gold)]/30 bg-[var(--accent-gold-soft)] text-[var(--accent-gold-ink)]',
     ctaLabel: 'Xem kết quả & Lưu trữ',
   },
 };
@@ -107,8 +120,7 @@ export function resolveLogoContestBannerForViewer(
     return null;
   }
 
-  const isBcn = member?.status === 'active' && member.isBcn;
-  if (contest.phase === 'draft' && !isAdmin && !isBcn) {
+  if (contest.phase === 'draft' && !isAdmin) {
     return null;
   }
 
@@ -151,5 +163,71 @@ export async function safeGetLogoContestBannerForViewer(viewer: {
     return resolveLogoContestBannerForViewer(contest, viewer);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Maps published Logo Contest seasons into compact internal Event cards for `/su-kien`.
+ */
+export function mapPublishedContestsToInternalEvents(
+  contests: PublishedContestSummaryRow[],
+): EventSummaryDto[] {
+  return contests.map((row) => {
+    const standings = row.final_snapshot_json?.standings ?? [];
+    const finalists = standings.filter((s) => s.r2Status === 'finalist');
+    const winner = standings.find((s) => s.isWinner) ?? finalists[0] ?? standings[0];
+    const publishedAt =
+      row.published_at ?? row.final_snapshot_json?.publishedAt ?? row.created_at ?? null;
+    const finalistCount = finalists.length || row.finalist_quota || 0;
+
+    let summary = 'Tổng kết kết quả Chung kết Cuộc thi Thiết kế Logo CLB UET AI.';
+    if (winner?.authorName && finalistCount > 0) {
+      summary = `Quán quân: ${winner.authorName} · Tổng kết Top ${finalistCount} phương án Chung kết Vòng 2.`;
+    } else if (winner?.authorName) {
+      summary = `Quán quân: ${winner.authorName} · Đã công bố bảng điểm Chung kết Vòng 2.`;
+    }
+
+    return {
+      id: `logo-contest-archive-${row.id}`,
+      slug: row.slug,
+      href: `/events/logo-contest/ket-qua/${encodeURIComponent(row.slug)}`,
+      title: row.title,
+      summary,
+      coverImageUrl: null,
+      visibility: 'internal',
+      lifecycleStatus: 'ended',
+      timeBadge: 'Đã kết thúc',
+      eventType: 'Cuộc thi Logo',
+      tags: ['Cuộc thi Logo', 'Tổng kết'],
+      startAt: publishedAt,
+      endAt: publishedAt,
+      format: 'online',
+      location: 'Nội bộ CLB UET AI',
+      isFeatured: false,
+      hasRegistrationUrl: false,
+      dynamicQrPath: '',
+      createdAt: publishedAt ?? '',
+      updatedAt: publishedAt ?? '',
+    };
+  });
+}
+
+/**
+ * Safely loads archived & published Logo Contest summaries as internal Event cards for signed-in viewers.
+ */
+export async function safeListArchivedLogoContestEventsForViewer(viewer: {
+  member: CoreMemberSession | null;
+  admin: CoreAdminSession | null;
+}): Promise<EventSummaryDto[]> {
+  if (!viewer.admin && (!viewer.member || viewer.member.status === 'locked')) {
+    return [];
+  }
+
+  try {
+    const repo = createSupabaseLogoContestRepo();
+    const published = repo.listPublishedContests ? await repo.listPublishedContests() : [];
+    return mapPublishedContestsToInternalEvents(published);
+  } catch {
+    return [];
   }
 }

@@ -1,8 +1,10 @@
 import type { NextResponse } from 'next/server';
-import { resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { assertCanParticipate, resolveLogoContestViewer } from '@/modules/logo-contest/auth';
+import { MAX_CONTEST_IMAGE_BYTES } from '@/modules/logo-contest/media';
 import { logoContestService } from '@/modules/logo-contest/service';
 import { LogoContestError } from '@/modules/logo-contest/types';
 import {
+  assertContentLengthWithin,
   getContestSlugFromRequest,
   handleLogoContestApiError,
   jsonNoStore,
@@ -17,21 +19,22 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const slug = getContestSlugFromRequest(request);
     const viewer = await resolveLogoContestViewer();
+    assertCanParticipate(viewer);
+    assertContentLengthWithin(request, MAX_CONTEST_IMAGE_BYTES);
     const formData = await parseFormDataBody(request);
 
     const titleEntry = formData.get('title');
-    if (typeof titleEntry !== 'string' || titleEntry.trim().length === 0) {
-      throw new LogoContestError('Vui lòng nhập tiêu đề phương án dự thi', 400, 'MISSING_TITLE');
-    }
+    const title =
+      typeof titleEntry === 'string' && titleEntry.trim().length > 0 ? titleEntry : undefined;
 
     const fileEntry = formData.get('file') ?? formData.get('image');
-    const fileBuffer = await readUploadedFileBuffer(fileEntry);
+    const fileBuffer = await readUploadedFileBuffer(fileEntry, MAX_CONTEST_IMAGE_BYTES);
     if (!fileBuffer || fileBuffer.length === 0) {
       throw new LogoContestError('Vui lòng tải lên tệp ảnh bài dự thi', 400, 'MISSING_FILE');
     }
 
     const submission = await logoContestService.createSubmission(slug, viewer, {
-      title: titleEntry,
+      ...(title !== undefined ? { title } : {}),
       fileBuffer,
     });
 

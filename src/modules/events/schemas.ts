@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalNullableString } from '@/lib/validation/fields';
 import { INTERNAL_MEDIA_PREFIX, PUBLIC_MEDIA_PREFIX } from '@/modules/media/storage';
 
 const SAFE_LOCAL_ORIGIN = 'https://uet-ai.local';
@@ -110,20 +111,7 @@ export function validateMediaRefOrHttpsUrl(raw: string | null | undefined): stri
   }
 }
 
-const optionalNullableString = z
-  .string()
-  .nullable()
-  .optional()
-  .transform((val) => {
-    if (val === undefined) {
-      return undefined;
-    }
-    if (val === null) {
-      return null;
-    }
-    const trimmed = val.trim();
-    return trimmed ? trimmed : null;
-  });
+const nullableEventText = optionalNullableString(100_000);
 
 const optionalNullableIsoDatetime = z
   .string()
@@ -205,16 +193,16 @@ const registrationUrlField = z
 
 export const eventSpeakerSchema = z.object({
   name: z.string().trim().min(1, 'Tên diễn giả không được để trống').max(150),
-  role: optionalNullableString,
-  organization: optionalNullableString,
-  bio: optionalNullableString,
+  role: nullableEventText,
+  organization: nullableEventText,
+  bio: nullableEventText,
   avatarUrl: mediaRefField,
 });
 
 export const eventTimelineItemSchema = z.object({
   time: z.string().trim().min(1, 'Mốc thời gian không được để trống').max(100),
   title: z.string().trim().min(1, 'Tiêu đề lịch trình không được để trống').max(200),
-  description: optionalNullableString,
+  description: nullableEventText,
 });
 
 export const eventResourceInputSchema = z.object({
@@ -263,11 +251,11 @@ const baseEventObjectSchema = z.object({
   startAt: optionalNullableIsoDatetime,
   endAt: optionalNullableIsoDatetime,
   format: z.enum(['online', 'offline', 'hybrid']).default('offline'),
-  location: optionalNullableString,
+  location: nullableEventText,
   registrationUrl: registrationUrlField,
   speakers: z.array(eventSpeakerSchema).max(30).default([]),
   timeline: z.array(eventTimelineItemSchema).max(50).default([]),
-  recapMd: optionalNullableString,
+  recapMd: nullableEventText,
   recapGallery: z
     .array(
       z.string().transform((val, ctx) => {

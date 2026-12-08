@@ -5,6 +5,7 @@ import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { getClubSettings } from '@/modules/club/repository';
+import { resolveSafeAdminGateSegment } from '@/modules/admin-portal/gate';
 import { toSiteFooterSettings } from '@/modules/pages/view-helpers';
 import { getCoreAdminSession, getCoreMemberSession } from '@/modules/plugins';
 
@@ -59,10 +60,17 @@ export default async function EventPluginLayout({
   }
 
   const settings = await getClubSettings();
+  const headerAdmin = admin
+    ? {
+        username: admin.username,
+        isRoot: admin.isRoot,
+        dashboardHref: `/${resolveSafeAdminGateSegment()}/dashboard`,
+      }
+    : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#1E293B]">
-      <SiteHeader member={member} />
+      <SiteHeader member={member} admin={headerAdmin} />
       <main className="flex-1">{children}</main>
       <SiteFooter settings={toSiteFooterSettings(settings)} />
     </div>

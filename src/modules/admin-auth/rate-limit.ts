@@ -19,22 +19,41 @@ type RateLimitEntry = {
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_BLOCK_DURATION_MS = 15 * 60 * 1000;
+const DEFAULT_MAX_ENTRIES = 5000;
 
 /**
- * Creates an in-memory sliding-block rate limiter for admin login attempts.
+ * Creates a bounded in-memory sliding-block rate limiter for admin login attempts.
  */
+// shortcut: single-instance in-memory Map (account-level locking stops IP rotation, use Postgres/Redis if horizontal scaling)
 export function createInMemoryRateLimiter(options?: {
   maxAttempts?: number;
   windowMs?: number;
   blockDurationMs?: number;
+  maxEntries?: number;
   now?: () => number;
 }): LoginRateLimiter {
   const maxAttempts = options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const windowMs = options?.windowMs ?? DEFAULT_WINDOW_MS;
   const blockDurationMs = options?.blockDurationMs ?? DEFAULT_BLOCK_DURATION_MS;
+  const maxEntries = Math.max(10, options?.maxEntries ?? DEFAULT_MAX_ENTRIES);
   const now = options?.now ?? (() => Date.now());
 
   const entries = new Map<string, RateLimitEntry>();
+
+  function isEntryExpired(entry: RateLimitEntry, currentTime: number): boolean {
+    if (entry.blockedUntil !== null) {
+      return currentTime >= entry.blockedUntil;
+    }
+    return currentTime - entry.windowStart >= windowMs;
+  }
+
+  function sweepExpired(currentTime: number): void {
+    for (const [k, entry] of entries) {
+      if (isEntryExpired(entry, currentTime)) {
+        entries.delete(k);
+      }
+    }
+  }
 
   function getActiveEntry(key: string, currentTime: number): RateLimitEntry | null {
     const entry = entries.get(key);
@@ -42,15 +61,7 @@ export function createInMemoryRateLimiter(options?: {
       return null;
     }
 
-    if (entry.blockedUntil !== null) {
-      if (currentTime < entry.blockedUntil) {
-        return entry;
-      }
-      entries.delete(key);
-      return null;
-    }
-
-    if (currentTime - entry.windowStart >= windowMs) {
+    if (isEntryExpired(entry, currentTime)) {
       entries.delete(key);
       return null;
     }
@@ -86,6 +97,14 @@ export function createInMemoryRateLimiter(options?: {
       const currentTime = now();
       let entry = getActiveEntry(key, currentTime);
       if (!entry) {
+        if (entries.size >= maxEntries) {
+          sweepExpired(currentTime);
+        }
+        while (entries.size >= maxEntries) {
+          const oldestKey = entries.keys().next().value;
+          if (oldestKey === undefined) break;
+          entries.delete(oldestKey);
+        }
         entry = {
           attempts: 0,
           windowStart: currentTime,

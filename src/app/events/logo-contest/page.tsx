@@ -13,16 +13,27 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const CONTEST_SLUG_RE = /^[a-z0-9-]+$/;
+
 /**
  * SSR entry page for `/events/logo-contest`.
  * Enforces alumni/active phase gating on the server so blocked viewers receive zero contest HTML.
  */
-export default async function LogoContestPage() {
+export default async function LogoContestPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ slug?: string | string[] }>;
+}) {
   const viewer = await resolveLogoContestViewer();
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const rawSlug =
+    typeof resolvedSearchParams?.slug === 'string' ? resolvedSearchParams.slug.trim() : '';
+  const targetSlug =
+    rawSlug && CONTEST_SLUG_RE.test(rawSlug) ? rawSlug : DEFAULT_CONTEST_SLUG;
 
   let workspace: LogoContestWorkspaceDTO;
   try {
-    workspace = await logoContestService.getWorkspace(DEFAULT_CONTEST_SLUG, viewer);
+    workspace = await logoContestService.getWorkspace(targetSlug, viewer);
   } catch (error) {
     if (error instanceof LogoContestError) {
       if (error.status === 401) {
@@ -31,18 +42,20 @@ export default async function LogoContestPage() {
 
       return (
         <section className="mx-auto flex min-h-[60vh] max-w-2xl items-center justify-center px-4 py-12 sm:px-6">
-          <div className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-6 text-center shadow-sm sm:p-8">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7]">
+          <div className="w-full rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center sm:p-8">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-primary-soft)] text-[var(--brand-primary-ink)]">
               <Lock className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h1 className="text-xl font-bold text-[#1E293B]">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--ink-primary)]">
               {error.status === 403 ? 'Không có quyền truy cập' : 'Không thể tải cuộc thi'}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-[#475569]">{error.message}</p>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
+              {error.message}
+            </p>
             <div className="mt-6 flex justify-center">
               <Link
                 href="/su-kien"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[var(--brand-primary)] px-5 text-sm font-semibold text-[var(--brand-on-primary)] transition-colors hover:bg-[var(--brand-primary-hover)]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Quay lại Sự kiện</span>

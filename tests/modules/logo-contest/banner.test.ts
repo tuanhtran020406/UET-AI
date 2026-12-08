@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  mapPublishedContestsToInternalEvents,
   resolveLogoContestBannerForViewer,
   type ContestBannerSource,
 } from '@/modules/logo-contest/banner';
@@ -137,13 +138,13 @@ describe('resolveLogoContestBannerForViewer', () => {
     expect(tiebreakBanner?.deadlineIso).toBe('2026-12-12T10:00:00.000Z');
   });
 
-  it('shows draft banner to BCN and Admin with configuration CTA', () => {
+  it('hides draft banner from BCN and shows draft banner strictly to Admin with configuration CTA', () => {
     expect(
       resolveLogoContestBannerForViewer(
         { ...baseContest, phase: 'draft' },
         { member: bcnMember, admin: null },
-      )?.ctaLabel,
-    ).toBe('Cấu hình & Mở cuộc thi');
+      ),
+    ).toBeNull();
 
     expect(
       resolveLogoContestBannerForViewer(
@@ -151,5 +152,77 @@ describe('resolveLogoContestBannerForViewer', () => {
         { member: null, admin: adminSession },
       )?.ctaLabel,
     ).toBe('Cấu hình & Mở cuộc thi');
+  });
+});
+
+describe('mapPublishedContestsToInternalEvents', () => {
+  it('maps published seasons to ended internal EventSummaryDto cards pointing to ket-qua recap', () => {
+    const events = mapPublishedContestsToInternalEvents([
+      {
+        id: 'contest-old',
+        slug: 'logo-contest-2026-12-08',
+        title: 'Cuộc thi Thiết kế Logo CLB UET AI Mùa 1',
+        published_at: '2026-12-08T10:30:00.000Z',
+        finalist_quota: 5,
+        final_snapshot_json: {
+          winnerSubmissionId: 'sub-1',
+          publishedAt: '2026-12-08T10:30:00.000Z',
+          tiebreakUsed: false,
+          tiebreakResolutionReason: null,
+          standings: [
+            {
+              submissionId: 'sub-1',
+              anonymousCode: '#03',
+              title: 'Phương án dự thi',
+              authorMemberId: 'm-1',
+              authorName: 'Nguyễn Minh A',
+              imageRef: 'internal/logo.webp',
+              meaningText: 'Ý nghĩa...',
+              r1VoteCount: 15,
+              r2Status: 'finalist',
+              r2RankOrder: 1,
+              r2VoteCount: 20,
+              r2VoteScore: 10,
+              r2BcnCount: 4,
+              r2BcnScore: 9.2,
+              r2TotalScore: 9.76,
+              tiebreakVoteCount: 0,
+              isWinner: true,
+            },
+            {
+              submissionId: 'sub-2',
+              anonymousCode: '#01',
+              title: 'Phương án dự thi',
+              authorMemberId: 'm-2',
+              authorName: 'Trần Văn B',
+              imageRef: 'internal/logo2.webp',
+              meaningText: 'Ý nghĩa 2...',
+              r1VoteCount: 12,
+              r2Status: 'finalist',
+              r2RankOrder: 2,
+              r2VoteCount: 12,
+              r2VoteScore: 6,
+              r2BcnCount: 4,
+              r2BcnScore: 8.5,
+              r2TotalScore: 6.75,
+              tiebreakVoteCount: 0,
+              isWinner: false,
+            },
+          ],
+        },
+      },
+    ]);
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      slug: 'logo-contest-2026-12-08',
+      href: '/events/logo-contest/ket-qua/logo-contest-2026-12-08',
+      visibility: 'internal',
+      lifecycleStatus: 'ended',
+      timeBadge: 'Đã kết thúc',
+      startAt: '2026-12-08T10:30:00.000Z',
+    });
+    expect(events[0].summary).toContain('Quán quân: Nguyễn Minh A');
+    expect(events[0].summary).toContain('Top 2');
   });
 });

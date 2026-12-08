@@ -182,10 +182,76 @@ function createInMemoryContestRepo(
       return found ? { ...found } : null;
     },
 
+    async listPublishedContests() {
+      return [...contests.values()]
+        .filter((c) => c.phase === 'published')
+        .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))
+        .map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          title: c.title,
+          published_at: c.published_at,
+        }));
+    },
+
+    async createContest(input) {
+      const ts = nowFn().toISOString();
+      const created: ContestRow = {
+        id: randomUUID(),
+        slug: input.slug,
+        title: input.title,
+        description: input.description,
+        core_event_slug: null,
+        prize_summary: input.prize_summary,
+        phase: input.phase,
+        phase_deadline_at: null,
+        r2_locked_at: null,
+        tiebreak_ends_at: null,
+        tiebreak_resolution_reason: null,
+        finalist_quota: null,
+        winner_submission_id: null,
+        published_at: null,
+        final_snapshot_json: null,
+        created_at: ts,
+        updated_at: ts,
+      };
+      contests.set(created.slug, created);
+      return { ...created };
+    },
+
+    async updateContestSlug(contestId, newSlug) {
+      const existing = findContestById(contestId);
+      if (!existing) {
+        throw new Error('Contest not found');
+      }
+      contests.delete(existing.slug);
+      const updated: ContestRow = {
+        ...existing,
+        slug: newSlug,
+        updated_at: nowFn().toISOString(),
+      };
+      contests.set(updated.slug, updated);
+      return { ...updated };
+    },
+
     async updateContest(contestId, patch) {
       const existing = findContestById(contestId);
       if (!existing) {
         throw new Error('Contest not found');
+      }
+      const updated: ContestRow = {
+        ...existing,
+        ...patch,
+        updated_at: nowFn().toISOString(),
+      };
+      contests.set(updated.slug, updated);
+      return { ...updated };
+    },
+
+    async updateContestIfPhase(contestId, expectedPhase, patch) {
+      const existing = findContestById(contestId);
+      if (!existing || existing.phase !== expectedPhase) {
+        return null;
       }
       const updated: ContestRow = {
         ...existing,
@@ -518,15 +584,26 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     const png = await createValidSquarePng();
     const m1 = h.regularMembers[0];
 
-    // Config update normalizes whitespace-only coreEventSlug to null
+    // Pure BCN member cannot operate/configure contest (403 ADMIN_REQUIRED)
+    await expectContestError(
+      h.service.updateConfig(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+        title: 'Unauthorized BCN Update',
+        description: 'Mô tả',
+        prizeSummary: 'Giải thưởng',
+      }),
+      403,
+      'ADMIN_REQUIRED',
+    );
+
+    // Config update by Admin normalizes whitespace-only coreEventSlug to null
     const updatedConfig = await h.service.updateConfig(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       {
         title: 'Cuộc thi Logo UET AI 2026',
         description: 'Mô tả cuộc thi',
         coreEventSlug: '   ',
-        prizeSummary: '100.000đ + Chứng nhận',
+        prizeSummary: 'Logo chính thức CLB UET AI, giấy chứng nhận và nhiều phần thưởng hấp dẫn khác',
       },
     );
     expect(updatedConfig.coreEventSlug).toBeNull();
@@ -592,17 +669,25 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'SELF_CONFLICT_FORBIDDEN',
     );
 
-    // Unconflicted BCN approves s1, rejects s2 with required reason
+    // Pure BCN cannot screen submissions (403 ADMIN_REQUIRED); Admin approves s1, rejects s2 with required reason
+    await expectContestError(
+      h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), s1.id, {
+        decision: 'approved',
+      }),
+      403,
+      'ADMIN_REQUIRED',
+    );
+
     const approvedS1 = await h.service.screenSubmission(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       s1.id,
       { decision: 'approved' },
     );
     expect(approvedS1.screeningStatus).toBe('approved');
 
     await expectContestError(
-      h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), s2.id, {
+      h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), s2.id, {
         decision: 'rejected',
         rejectionReason: 'Ngắn',
       }),
@@ -611,7 +696,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     const rejectedS2 = await h.service.screenSubmission(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       s2.id,
       {
         decision: 'rejected',
@@ -620,8 +705,12 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     );
     expect(rejectedS2.screeningStatus).toBe('rejected');
 
-    // Audit log must not contain author member ID or name
-    const workspace = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1));
+    // Pure BCN workspace has canOperate = false and ops = null, while Admin sees sanitized auditLogs
+    const bcnWorkspace = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1));
+    expect(bcnWorkspace.viewer.canOperate).toBe(false);
+    expect(bcnWorkspace.ops).toBeNull();
+
+    const workspace = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin));
     const logsSerialized = JSON.stringify(workspace.ops?.auditLogs);
     expect(logsSerialized).not.toContain(m1.userId);
     expect(logsSerialized).not.toContain(m1.fullName);
@@ -677,7 +766,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       });
       entries.push({ id: sub.id, author });
       if (i < 6) {
-        await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), sub.id, {
+        await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub.id, {
           decision: 'approved',
         });
       }
@@ -685,7 +774,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     // Cannot advance without confirmPendingSkip when pending exists
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
         targetPhase: 'r1_voting',
       }),
@@ -694,7 +783,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     );
 
     // Advance with confirmPendingSkip -> assigns #01..#06
-    const moved = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    const moved = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
       confirmPendingSkip: true,
@@ -802,13 +891,13 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
         title: `Entry ${i + 1}`,
         fileBuffer: png,
       });
-      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), sub.id, {
+      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub.id, {
         decision: 'approved',
       });
       subIds.push(sub.id);
     }
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
     });
@@ -852,12 +941,12 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     });
 
     // Closing R1 detects tie at cutoff -> moves to r1_tiebreak
-    const closed = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    const closed = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
     });
     expect(closed.phase).toBe('r1_tiebreak');
 
-    const ws = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2));
+    const ws = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin));
     expect(ws.ops?.tiebreakCutoffRemainingSlots).toBe(2);
     assertZeroAuthorLeakage(JSON.stringify(ws), authors, [...h.submissions.values()]);
 
@@ -873,15 +962,15 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     // Wrong count rejected 400
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'resolve_r1_tiebreak',
         selectedSubmissionIds: [subIds[3]],
       }),
       400,
     );
 
-    // Unconflicted bcn2 resolves exact 2 slots -> transitions to r2_supplement
-    const resolved = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    // Unconflicted Admin resolves exact 2 slots -> transitions to r2_supplement
+    const resolved = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'resolve_r1_tiebreak',
       selectedSubmissionIds: [subIds[3], subIds[5]],
     });
@@ -906,13 +995,13 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
         asViewer(h.regularMembers[i]),
         { title: `Design ${i + 1}`, fileBuffer: png },
       );
-      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), created.id, {
+      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), created.id, {
         decision: 'approved',
       });
       subs.push((await h.repo.findSubmissionById(h.contests.get(DEFAULT_CONTEST_SLUG)!.id, created.id))!);
     }
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
     });
@@ -937,7 +1026,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       submissionId: subs[6].id,
     });
 
-    const afterR1 = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    const afterR1 = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_supplement',
     });
@@ -963,7 +1052,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       },
     );
 
-    // Regular member blocked from downloading SVG (403); BCN downloads SVG cleanly
+    // Regular member and pure BCN blocked from downloading SVG (403); Admin downloads SVG cleanly
     await expectContestError(
       h.service.downloadSubmissionSvg(
         DEFAULT_CONTEST_SLUG,
@@ -972,18 +1061,27 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       ),
       403,
     );
+    await expectContestError(
+      h.service.downloadSubmissionSvg(
+        DEFAULT_CONTEST_SLUG,
+        asViewer(h.bcn1),
+        subs[0].id,
+      ),
+      403,
+      'ADMIN_REQUIRED',
+    );
     const downloaded = await h.service.downloadSubmissionSvg(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       subs[0].id,
     );
     expect(downloaded.filename).toMatch(/^logo-.*\.svg$/);
     expect(downloaded.buffer.toString('utf8')).toContain('<svg');
 
-    // BCN requests revision -> advancing to r2_voting blocked until re-uploaded
+    // Admin requests revision -> advancing to r2_voting blocked until re-uploaded
     const rev = await h.service.requestSupplementRevision(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       subs[0].id,
       { reason: 'Font chữ chưa được convert sang outline paths.' },
     );
@@ -1003,7 +1101,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     }
 
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
         targetPhase: 'r2_voting',
       }),
@@ -1026,7 +1124,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     await expectContestError(
       h.service.disqualifyOverdueFinalist(
         DEFAULT_CONTEST_SLUG,
-        asViewer(h.bcn1),
+        asViewer(null, h.admin),
         subs[4].id,
       ),
       409,
@@ -1036,7 +1134,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     // Selecting reserve 5 promotes reserve 5 and disqualifies finalist 4
     const dq1 = await h.service.disqualifyOverdueFinalist(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       subs[4].id,
       { promoteSubmissionId: subs[5].id },
     );
@@ -1045,7 +1143,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     // Disqualifying promoted finalist 5 auto-promotes last reserve 6 without tie
     const dq2 = await h.service.disqualifyOverdueFinalist(
       DEFAULT_CONTEST_SLUG,
-      asViewer(h.bcn1),
+      asViewer(null, h.admin),
       subs[5].id,
     );
     expect(dq2).toEqual({ disqualifiedId: subs[5].id, promotedId: subs[6].id });
@@ -1054,7 +1152,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     for (const fid of [subs[1].id, subs[2].id, subs[3].id, subs[6].id]) {
       const res = await h.service.disqualifyOverdueFinalist(
         DEFAULT_CONTEST_SLUG,
-        asViewer(h.bcn1),
+        asViewer(null, h.admin),
         fid,
       );
       expect(res.promotedId).toBeNull();
@@ -1062,7 +1160,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     await expectContestError(
       h.service.disqualifyOverdueFinalist(
         DEFAULT_CONTEST_SLUG,
-        asViewer(h.bcn1),
+        asViewer(null, h.admin),
         subs[0].id,
       ),
       409,
@@ -1096,21 +1194,21 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       { title: 'Gamma Logo', fileBuffer: png },
     );
 
-    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), subA.id, {
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subA.id, {
       decision: 'approved',
     });
-    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), subB.id, {
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subB.id, {
       decision: 'approved',
     });
-    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), subC.id, {
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subC.id, {
       decision: 'approved',
     });
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
     });
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_supplement',
     });
@@ -1138,7 +1236,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       },
     );
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_voting',
     });
@@ -1227,7 +1325,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     });
 
     // Check r2Progress (5 voters, both BCN judges completed all non-own finalists)
-    const r2Ws = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2));
+    const r2Ws = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin));
     expect(r2Ws.ops?.r2Progress).toEqual({
       totalMemberVoters: 5,
       completedBcnJudges: 2,
@@ -1240,13 +1338,13 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     );
 
     // Lock R2
-    const locked = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    const locked = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_locked',
     });
     expect(locked.phase).toBe('r2_locked');
 
-    const lockedWs = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2));
+    const lockedWs = await h.service.getWorkspace(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin));
     expect(lockedWs.ops?.r2LockedStandings).toHaveLength(3);
     expect(lockedWs.ops?.r2LockedStandings[0].r2TotalScore).toBe(9.7);
     expect(lockedWs.ops?.r2LockedStandings.filter((s) => s.isTiebreakCandidate)).toHaveLength(2);
@@ -1258,7 +1356,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     // Cannot jump straight from r2_locked to published when #1 is tied (409)
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
         targetPhase: 'published',
       }),
@@ -1267,7 +1365,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     // Start 24h final_tiebreak
     const tiebreakStartedAt = h.getNow().getTime();
-    const tb = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    const tb = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'final_tiebreak',
     });
@@ -1307,7 +1405,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     );
 
     // Extend tiebreak adds 24h and keeps existing 2 votes
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'extend_tiebreak',
     });
     const tbVotesAfterExtend = await h.repo.listVotes(
@@ -1317,12 +1415,12 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     expect(tbVotesAfterExtend).toHaveLength(2);
 
     // Close tiebreak early -> still tied 1-1 -> auto publish blocked 409 TIEBREAK_STILL_TIED
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'close_tiebreak_early',
       confirmEarlyClose: true,
     });
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
         targetPhase: 'published',
       }),
@@ -1341,8 +1439,8 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'SELF_CONFLICT_FORBIDDEN',
     );
 
-    // Unconflicted bcn2 resolves tiebreak -> publishes!
-    const published = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+    // Unconflicted Admin resolves tiebreak -> publishes!
+    const published = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'resolve_final_tiebreak',
       winnerSubmissionId: subB.id,
       resolutionReason: 'Phương án Beta sắc nét hơn khi thu nhỏ làm favicon và huy hiệu.',
@@ -1363,7 +1461,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
 
     // Every mutation method returns 409 CONTEST_PUBLISHED once published
     await expectContestError(
-      h.service.updateConfig(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+      h.service.updateConfig(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         title: 'Mutated',
         description: '',
         prizeSummary: 'Updated prize',
@@ -1395,7 +1493,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'CONTEST_PUBLISHED',
     );
     await expectContestError(
-      h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), subB.id, {
+      h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subB.id, {
         decision: 'approved',
       }),
       409,
@@ -1422,14 +1520,14 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'CONTEST_PUBLISHED',
     );
     await expectContestError(
-      h.service.requestSupplementRevision(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), subB.id, {
+      h.service.requestSupplementRevision(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subB.id, {
         reason: 'Too late for revision',
       }),
       409,
       'CONTEST_PUBLISHED',
     );
     await expectContestError(
-      h.service.disqualifyOverdueFinalist(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), subB.id),
+      h.service.disqualifyOverdueFinalist(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), subB.id),
       409,
       'CONTEST_PUBLISHED',
     );
@@ -1442,7 +1540,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'CONTEST_PUBLISHED',
     );
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn2), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
       }),
       409,
@@ -1471,18 +1569,18 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       { title: 'Runner Up', fileBuffer: png },
     );
 
-    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), sub1.id, {
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub1.id, {
       decision: 'approved',
     });
-    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), sub2.id, {
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub2.id, {
       decision: 'approved',
     });
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
     });
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_supplement',
     });
@@ -1506,7 +1604,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       },
     );
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_voting',
     });
@@ -1523,14 +1621,14 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       score: 7.0,
     });
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_locked',
     });
 
     // Cannot open final_tiebreak when there is no tie at #1 (409)
     await expectContestError(
-      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
         action: 'advance_phase',
         targetPhase: 'final_tiebreak',
       }),
@@ -1538,7 +1636,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
       'INVALID_PHASE_TRANSITION',
     );
 
-    const published = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    const published = await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'published',
     });
@@ -1567,13 +1665,13 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
         asViewer(h.regularMembers[i]),
         { title: `Logo Concurrent ${i + 1}`, fileBuffer: png },
       );
-      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), sub.id, {
+      await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub.id, {
         decision: 'approved',
       });
       subs.push(sub);
     }
 
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r1_voting',
     });
@@ -1611,7 +1709,7 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     }
 
     // Advance to R2 voting
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_supplement',
     });
@@ -1622,11 +1720,10 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
         subs[i].id,
         {
           meaningText: `Ý nghĩa thiết kế phương án ${i + 1} đạt độ dài tối thiểu.`,
-          svgBuffer: svg,
         },
       );
     }
-    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(h.bcn1), {
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
       action: 'advance_phase',
       targetPhase: 'r2_voting',
     });
@@ -1675,5 +1772,100 @@ describe('LogoContestService full 9-phase workflow & security invariants', () =>
     const r2VotesAfterRollback = await h.repo.listVotes(contestId, 'r2', voter.userId);
     expect(r2VotesAfterRollback).toHaveLength(1);
     expect(r2VotesAfterRollback[0].submission_id).toBe(currentVoteSubId);
+  });
+
+  it('8. archives published season and starts a fresh draft season cleanly, while keeping past results viewable by slug and rejecting PHASE_CONFLICT', async () => {
+    const h = setupHarness();
+    const png = await createValidSquarePng();
+
+    // Reject archive_and_start_new before contest is published
+    await expectContestError(
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+        action: 'archive_and_start_new',
+      }),
+      409,
+      'CONTEST_NOT_PUBLISHED',
+    );
+
+    // Run contest quickly to published
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r1_submission',
+    });
+    const sub1 = await h.service.createSubmission(
+      DEFAULT_CONTEST_SLUG,
+      asViewer(h.regularMembers[0]),
+      { title: 'Winner Candidate', fileBuffer: png },
+    );
+    await h.service.screenSubmission(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), sub1.id, {
+      decision: 'approved',
+    });
+
+    // Simulate concurrent phase conflict on updateContestIfPhase
+    const origIfPhase = h.repo.updateContestIfPhase!;
+    h.repo.updateContestIfPhase = async () => null;
+    await expectContestError(
+      h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+        action: 'advance_phase',
+        targetPhase: 'r1_voting',
+      }),
+      409,
+      'PHASE_CONFLICT',
+    );
+    h.repo.updateContestIfPhase = origIfPhase;
+
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r1_voting',
+    });
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r2_supplement',
+    });
+    await h.service.submitR2Supplement(
+      DEFAULT_CONTEST_SLUG,
+      asViewer(h.regularMembers[0]),
+      sub1.id,
+      { meaningText: 'Thiết kế biểu trưng CLB UET AI rõ ràng sắc nét.' },
+    );
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r2_voting',
+    });
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'r2_locked',
+    });
+    await h.service.handlePhaseAction(DEFAULT_CONTEST_SLUG, asViewer(null, h.admin), {
+      action: 'advance_phase',
+      targetPhase: 'published',
+    });
+
+    const archiveRes = await h.service.handlePhaseAction(
+      DEFAULT_CONTEST_SLUG,
+      asViewer(null, h.admin),
+      { action: 'archive_and_start_new' },
+    );
+    expect(archiveRes.phase).toBe('draft');
+    expect(archiveRes.archivedSlug).toMatch(/^logo-contest-\d{4}-\d{2}-\d{2}$/);
+
+    // Fresh active season is completely clean
+    const freshWorkspace = await h.service.getWorkspace(
+      DEFAULT_CONTEST_SLUG,
+      asViewer(h.regularMembers[0]),
+    );
+    expect(freshWorkspace.contest.phase).toBe('draft');
+    expect(freshWorkspace.mySubmissions).toHaveLength(0);
+    expect(freshWorkspace.archivedSeasons).toHaveLength(1);
+    expect(freshWorkspace.archivedSeasons[0].slug).toBe(archiveRes.archivedSlug);
+
+    // Archived season preserves old winner & submissions cleanly
+    const archivedWorkspace = await h.service.getWorkspace(
+      archiveRes.archivedSlug!,
+      asViewer(h.regularMembers[1]),
+    );
+    expect(archivedWorkspace.contest.phase).toBe('published');
+    expect(archivedWorkspace.contest.winnerSubmissionId).toBe(sub1.id);
+    expect(archivedWorkspace.gallerySubmissions).toHaveLength(1);
   });
 });

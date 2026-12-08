@@ -298,26 +298,31 @@ export function createSupabaseAdminAccountRepo(): AdminAccountRepo {
     },
 
     async replaceRecoveryCodes(adminId, codeHashes) {
-      const { error: deleteError } = await supabase
-        .from('admin_recovery_codes')
-        .delete()
-        .eq('admin_id', adminId);
+      let insertedIds: string[] = [];
+      if (codeHashes.length > 0) {
+        const rows = codeHashes.map((codeHash) => ({
+          admin_id: adminId,
+          code_hash: codeHash,
+        }));
+        const { data: insertedRows, error: insertError } = await supabase
+          .from('admin_recovery_codes')
+          .insert(rows)
+          .select('id');
+        if (insertError) {
+          throw new Error(`Failed to insert recovery codes: ${insertError.message}`);
+        }
+        insertedIds = ((insertedRows ?? []) as Array<{ id: string }>).map((row) => row.id);
+      }
 
+      let deleteQuery = supabase.from('admin_recovery_codes').delete().eq('admin_id', adminId);
+      if (insertedIds.length > 0) {
+        const quotedIds = insertedIds.map((id) => `"${id}"`).join(',');
+        deleteQuery = deleteQuery.not('id', 'in', `(${quotedIds})`);
+      }
+
+      const { error: deleteError } = await deleteQuery;
       if (deleteError) {
-        throw new Error(`Failed to clear recovery codes: ${deleteError.message}`);
-      }
-
-      if (codeHashes.length === 0) {
-        return;
-      }
-
-      const rows = codeHashes.map((codeHash) => ({
-        admin_id: adminId,
-        code_hash: codeHash,
-      }));
-      const { error: insertError } = await supabase.from('admin_recovery_codes').insert(rows);
-      if (insertError) {
-        throw new Error(`Failed to insert recovery codes: ${insertError.message}`);
+        throw new Error(`Failed to clear old recovery codes: ${deleteError.message}`);
       }
     },
   };
@@ -383,25 +388,37 @@ export function createAdminAuthService(
       rateLimitKey?: string;
     }): Promise<CoreAdminSession> {
       const normalizedUsername = input.username.trim();
-      const limitKey = input.rateLimitKey ?? normalizedUsername.toLowerCase();
-      const rateStatus = rateLimiter.check(limitKey);
-      if (!rateStatus.allowed) {
-        throw new AdminAuthError(
-          `Too many failed login attempts. Try again in ${rateStatus.retryAfterSeconds}s`,
-          429,
-          'RATE_LIMITED',
-        );
+      const lowerUsername = normalizedUsername.toLowerCase();
+      const limitKey = input.rateLimitKey ?? lowerUsername;
+      const acctLimitKey = `login:acct:${lowerUsername}`;
+      const limitKeys = limitKey === acctLimitKey ? [limitKey] : [limitKey, acctLimitKey];
+
+      const recordFailures = () => {
+        for (const key of limitKeys) {
+          rateLimiter.recordFailure(key);
+        }
+      };
+
+      for (const key of limitKeys) {
+        const rateStatus = rateLimiter.check(key);
+        if (!rateStatus.allowed) {
+          throw new AdminAuthError(
+            `Too many failed login attempts. Try again in ${rateStatus.retryAfterSeconds}s`,
+            429,
+            'RATE_LIMITED',
+          );
+        }
       }
 
       const account = await repo.findByUsername(normalizedUsername);
       if (!account || !account.isActive) {
-        rateLimiter.recordFailure(limitKey);
+        recordFailures();
         throw new AdminAuthError('Invalid admin credentials', 401, 'INVALID_CREDENTIALS');
       }
 
       const passwordValid = await verifySecret(input.password, account.passwordHash);
       if (!passwordValid) {
-        rateLimiter.recordFailure(limitKey);
+        recordFailures();
         throw new AdminAuthError('Invalid admin credentials', 401, 'INVALID_CREDENTIALS');
       }
 
@@ -422,12 +439,14 @@ export function createAdminAuthService(
         const encryptionKey = getServerEnv().ADMIN_TOTP_ENCRYPTION_KEY;
         const secret = decryptTotpSecret(account.totpSecretEncrypted, encryptionKey);
         if (!verifyTotpCode(secret, providedCode)) {
-          rateLimiter.recordFailure(limitKey);
+          recordFailures();
           throw new AdminAuthError('Invalid TOTP verification code', 401, 'INVALID_TOTP');
         }
       }
 
-      rateLimiter.reset(limitKey);
+      for (const key of limitKeys) {
+        rateLimiter.reset(key);
+      }
       return {
         adminId: account.id,
         username: account.username,
@@ -452,13 +471,27 @@ export function createAdminAuthService(
         (normalizedIp
           ? `recovery:${normalizedIp}:${recoveryUsernameKey}`
           : `recovery:${recoveryUsernameKey}`);
-      const rateStatus = rateLimiter.check(recoveryLimitKey);
-      if (!rateStatus.allowed) {
-        throw new AdminAuthError(
-          `Too many failed recovery attempts. Try again in ${rateStatus.retryAfterSeconds}s`,
-          429,
-          'RATE_LIMITED',
-        );
+      const recoveryAcctKey = `recovery:acct:${recoveryUsernameKey}`;
+      const recoveryKeys =
+        recoveryLimitKey === recoveryAcctKey
+          ? [recoveryLimitKey]
+          : [recoveryLimitKey, recoveryAcctKey];
+
+      const recordRecoveryFailures = () => {
+        for (const key of recoveryKeys) {
+          rateLimiter.recordFailure(key);
+        }
+      };
+
+      for (const key of recoveryKeys) {
+        const rateStatus = rateLimiter.check(key);
+        if (!rateStatus.allowed) {
+          throw new AdminAuthError(
+            `Too many failed recovery attempts. Try again in ${rateStatus.retryAfterSeconds}s`,
+            429,
+            'RATE_LIMITED',
+          );
+        }
       }
 
       assertValidPassword(input.newPassword);
@@ -468,7 +501,7 @@ export function createAdminAuthService(
       }
 
       if (input.username && input.username.trim() !== root.username) {
-        rateLimiter.recordFailure(recoveryLimitKey);
+        recordRecoveryFailures();
         throw new AdminAuthError('Root recovery verification failed', 401, 'RECOVERY_FAILED');
       }
 
@@ -494,7 +527,7 @@ export function createAdminAuthService(
         ),
       );
       if (answerChecks.some((matched) => !matched)) {
-        rateLimiter.recordFailure(recoveryLimitKey);
+        recordRecoveryFailures();
         throw new AdminAuthError('Root recovery verification failed', 401, 'RECOVERY_FAILED');
       }
 
@@ -510,7 +543,7 @@ export function createAdminAuthService(
       }
 
       if (!matchedCode) {
-        rateLimiter.recordFailure(recoveryLimitKey);
+        recordRecoveryFailures();
         throw new AdminAuthError(
           'Invalid or already used recovery code',
           401,
@@ -520,7 +553,7 @@ export function createAdminAuthService(
 
       const consumed = await repo.markRecoveryCodeUsed(matchedCode.id, new Date().toISOString());
       if (!consumed) {
-        rateLimiter.recordFailure(recoveryLimitKey);
+        recordRecoveryFailures();
         throw new AdminAuthError(
           'Invalid or already used recovery code',
           401,
@@ -535,14 +568,17 @@ export function createAdminAuthService(
         totpEnabled: false,
         totpSecretEncrypted: null,
       });
+      invalidateInternalCache('admin-auth');
 
-      rateLimiter.reset(recoveryLimitKey);
+      for (const key of recoveryKeys) {
+        rateLimiter.reset(key);
+      }
+      const rootLower = root.username.toLowerCase();
       const resolvedLoginKey =
         input.loginRateLimitKey ??
-        (normalizedIp
-          ? `login:${normalizedIp}:${root.username.toLowerCase()}`
-          : root.username.toLowerCase());
+        (normalizedIp ? `login:${normalizedIp}:${rootLower}` : rootLower);
       rateLimiter.reset(resolvedLoginKey);
+      rateLimiter.reset(`login:acct:${rootLower}`);
 
       return { recovered: true, adminId: root.id };
     },
@@ -594,6 +630,7 @@ export function createAdminAuthService(
       }
 
       const updated = await repo.updateAdmin(target.id, { isActive: input.isActive });
+      invalidateInternalCache('admin-auth');
       return toPublicAdminAccount(updated);
     },
 
@@ -614,6 +651,7 @@ export function createAdminAuthService(
       }
 
       await repo.deleteAdmin(target.id);
+      invalidateInternalCache('admin-auth');
       return { deletedId: target.id };
     },
 
@@ -704,6 +742,7 @@ export function createAdminAuthService(
 
       const newPasswordHash = await hashSecret(input.newPassword);
       await repo.updateAdmin(account.id, { passwordHash: newPasswordHash });
+      invalidateInternalCache('admin-auth');
     },
 
     async enableOwnTotp(

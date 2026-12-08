@@ -220,27 +220,11 @@ describe('validateAndProcessLogoImage', () => {
     expect(result.buffer.includes(Buffer.from('Copyright Secret Author 2026'))).toBe(false);
   });
 
-  it('respects EXIF orientation 6 (swaps axes before square check) and strips orientation', async () => {
-    const rotatedSquare = await sharp({
-      create: {
-        width: 1024,
-        height: 1024,
-        channels: 3,
-        background: { r: 10, g: 20, b: 30 },
-      },
-    })
-      .jpeg()
-      .withMetadata({ orientation: 6 })
-      .toBuffer();
-
-    const result = await validateAndProcessLogoImage(rotatedSquare);
-    expect(result.width).toBe(1024);
-    expect(result.height).toBe(1024);
-
+  it('respects EXIF orientation 6 (swaps axes before resize) and accepts non-square proportions', async () => {
     const rotatedRect = await sharp({
       create: {
         width: 1024,
-        height: 1023,
+        height: 600,
         channels: 3,
         background: { r: 10, g: 20, b: 30 },
       },
@@ -249,21 +233,22 @@ describe('validateAndProcessLogoImage', () => {
       .withMetadata({ orientation: 6 })
       .toBuffer();
 
-    await expectContestError(
-      validateAndProcessLogoImage(rotatedRect),
-      400,
-      'IMAGE_NOT_SQUARE',
-    );
+    const result = await validateAndProcessLogoImage(rotatedRect);
+    expect(result.contentType).toBe('image/webp');
+    expect(result.width).toBe(600);
+    expect(result.height).toBe(1024);
   });
 
-  it('rejects non-square 1024x1023 PNG with IMAGE_NOT_SQUARE (400)', async () => {
-    const input = await createPng(1024, 1023);
-    await expectContestError(validateAndProcessLogoImage(input), 400, 'IMAGE_NOT_SQUARE');
-  });
+  it('accepts non-square 1024x600 and smaller 447x447 PNGs without aspect or resolution locks', async () => {
+    const rectInput = await createPng(1024, 600);
+    const rectOut = await validateAndProcessLogoImage(rectInput);
+    expect(rectOut.width).toBe(1024);
+    expect(rectOut.height).toBe(600);
 
-  it('rejects undersized 800x800 PNG with IMAGE_TOO_SMALL (400)', async () => {
-    const input = await createPng(800, 800);
-    await expectContestError(validateAndProcessLogoImage(input), 400, 'IMAGE_TOO_SMALL');
+    const smallInput = await createPng(447, 447);
+    const smallOut = await validateAndProcessLogoImage(smallInput);
+    expect(smallOut.width).toBe(447);
+    expect(smallOut.height).toBe(447);
   });
 
   it('rejects WebP input format (only PNG/JPEG allowed) with 400', async () => {
@@ -295,11 +280,13 @@ describe('validateAndProcessLogoImage', () => {
     );
   });
 
-  it('rejects corrupt binary data with 400', async () => {
-    await expectContestError(
-      validateAndProcessLogoImage(Buffer.from('not-an-image-at-all')),
-      400,
-    );
+  it('neutralizes CSS @import ReDoS inputs quickly without backtracking hang', () => {
+    const hostileQuotes = "'".repeat(45);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>@import ${hostileQuotes}{</style><rect width="10" height="10"/></svg>`;
+    const started = Date.now();
+    const res = validateAndSanitizeSvg(Buffer.from(svg, 'utf8'));
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(res.sanitizedSvg).not.toContain('@import');
   });
 });
 

@@ -17,6 +17,7 @@ import {
   type AdminRecoveryCodeRecord,
   type SecurityQuestionRecord,
 } from '@/modules/admin-auth/service';
+import { computeAdminSessionFingerprint } from '@/modules/admin-auth/session';
 import { generateTotpSecret } from '@/modules/admin-auth/totp';
 
 function createFakeAdminRepo(initial?: {
@@ -684,6 +685,59 @@ describe('AdminAuthService', () => {
       ).rejects.toMatchObject({ status: 429 });
     } finally {
       getDefaultAdminRateLimiter().reset(uniqueUsername);
+      getDefaultAdminRateLimiter().reset(`login:acct:${uniqueUsername}`);
     }
+  });
+
+  it('blocks spoofed rotating IP rateLimitKeys via account-level lockout and bounds rate-limiter memory', async () => {
+    const now = new Date().toISOString();
+    const repo = createFakeAdminRepo({
+      accounts: [
+        {
+          id: 'root-1',
+          username: 'rootadmin',
+          passwordHash: rootPasswordHash,
+          isRoot: true,
+          isActive: true,
+          totpEnabled: false,
+          totpSecretEncrypted: null,
+          securityQuestions,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    });
+    const limiter = createInMemoryRateLimiter({ maxAttempts: 5, maxEntries: 15 });
+    const service = createAdminAuthService(repo, limiter);
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(
+        service.authenticateAdmin({
+          username: 'rootadmin',
+          password: 'WrongPassword',
+          rateLimitKey: `login:198.51.100.${i}:rootadmin`,
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    }
+
+    await expect(
+      service.authenticateAdmin({
+        username: 'rootadmin',
+        password: 'RootPass!2026',
+        rateLimitKey: 'login:198.51.100.99:rootadmin',
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+
+    // Memory bound check: pushing 30 distinct keys never leaves unbounded growth
+    for (let i = 0; i < 30; i += 1) {
+      limiter.recordFailure(`flood-ip-${i}`);
+    }
+    expect(limiter.check('flood-ip-29').remaining).toBe(4);
+    expect(limiter.check('flood-ip-0').remaining).toBe(5);
+
+    // Fingerprint rotates when passwordHash changes
+    const oldFp = computeAdminSessionFingerprint(rootPasswordHash);
+    const newFp = computeAdminSessionFingerprint(await hashSecret('NewSecretPass!2026'));
+    expect(oldFp).not.toBe(newFp);
   });
 });

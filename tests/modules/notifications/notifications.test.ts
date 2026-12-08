@@ -8,6 +8,7 @@ import { createLogoContestService } from '@/modules/logo-contest/service';
 import type { LogoContestRepo, SubmissionUpdatePatch } from '@/modules/logo-contest/repository';
 import {
   DEFAULT_CONTEST_SLUG,
+  DEFAULT_SUBMISSION_TITLE,
   type AuditLogRow,
   type BcnScoreRow,
   type ContestRow,
@@ -227,8 +228,8 @@ describe('NotificationService visibility scopes, dedupe, and read state', () => 
     const alumni = makeMember({ userId: 'member-alumni', status: 'alumni' });
     const locked = makeMember({ userId: 'member-locked', status: 'locked' });
 
-    expect(getAllowedScopesForMember(null)).toEqual(['public']);
-    expect(getAllowedScopesForMember(locked)).toEqual(['public']);
+    expect(getAllowedScopesForMember(null)).toEqual([]);
+    expect(getAllowedScopesForMember(locked)).toEqual([]);
     expect(getAllowedScopesForMember(alumni)).toEqual(['public', 'members', 'personal']);
     expect(getAllowedScopesForMember(activeA)).toEqual([
       'public',
@@ -271,11 +272,21 @@ describe('NotificationService visibility scopes, dedupe, and read state', () => 
 
     const guestView = await service.listForViewer(null);
     expect(guestView.viewerType).toBe('guest');
-    expect(guestView.notifications.map((n) => n.scope)).toEqual(['public']);
+    expect(guestView.notifications).toEqual([]);
+    expect(guestView.unreadCount).toBe(0);
 
     const lockedView = await service.listForViewer(locked);
     expect(lockedView.viewerType).toBe('guest');
-    expect(lockedView.notifications.map((n) => n.scope)).toEqual(['public']);
+    expect(lockedView.notifications).toEqual([]);
+    expect(lockedView.unreadCount).toBe(0);
+
+    const adminView = await service.listForViewer(null, 25, { isAdmin: true });
+    expect(adminView.viewerType).toBe('member');
+    expect(adminView.notifications.map((n) => n.scope as NotificationScope).sort()).toEqual([
+      'active_members',
+      'members',
+      'public',
+    ]);
 
     const alumniView = await service.listForViewer(alumni);
     expect(alumniView.viewerType).toBe('member');
@@ -554,8 +565,9 @@ describe('LogoContestService notification hooks', () => {
     const sub = await service.createSubmission(
       DEFAULT_CONTEST_SLUG,
       { admin: null, member: author },
-      { title: 'Logo UET', fileBuffer: png },
+      { fileBuffer: png },
     );
+    expect(sub.title).toBe(DEFAULT_SUBMISSION_TITLE);
 
     await service.screenSubmission(
       DEFAULT_CONTEST_SLUG,
@@ -577,20 +589,15 @@ describe('LogoContestService notification hooks', () => {
       true,
     );
 
+    // Voting and unvoting should NOT emit vote notifications
     emitted.length = 0;
     await service.castOrToggleVote(
       DEFAULT_CONTEST_SLUG,
       { admin: null, member: voter },
       { submissionId: sub.id },
     );
-    expect(emitted).toHaveLength(1);
-    expect(emitted[0].scope).toBe('personal');
-    expect(emitted[0].recipientMemberId).toBe(author.userId);
-    expect(emitted[0].body).toContain('1 lượt bình chọn');
-    expect(JSON.stringify(emitted[0])).not.toContain(voter.userId);
+    expect(emitted).toHaveLength(0);
 
-    // Unvoting should NOT emit a vote notification
-    emitted.length = 0;
     await service.castOrToggleVote(
       DEFAULT_CONTEST_SLUG,
       { admin: null, member: voter },

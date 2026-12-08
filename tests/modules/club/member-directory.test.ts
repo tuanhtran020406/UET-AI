@@ -124,4 +124,113 @@ describe('buildClubMemberDirectory', () => {
     expect(directory[1]?.avatarUrl).toBe('https://cdn.example.com/tuan.webp');
     expect('email' in (directory[4] as Record<string, unknown>)).toBe(false);
   });
+
+  it('keeps distinct whitelist members who share the exact same Vietnamese fullName', () => {
+    const directory = buildClubMemberDirectory({
+      orgMembers: [],
+      whitelistMembers: [
+        {
+          id: 'wl-a',
+          fullName: 'Nguyễn Minh Anh',
+          isBcn: false,
+          positionLabel: 'Thành viên',
+          department: 'Ban Thành Viên',
+          generation: 'K68',
+        },
+        {
+          id: 'wl-b',
+          fullName: 'Nguyễn Minh Anh',
+          isBcn: false,
+          positionLabel: 'Thành viên',
+          department: 'Ban Truyền Thông',
+          generation: 'K69',
+        },
+      ],
+    });
+
+    expect(directory).toHaveLength(2);
+    expect(directory.map((m) => m.id)).toEqual(['member:wl-a', 'member:wl-b']);
+  });
+
+  it('formats cohortClassMajor and bio cleanly and skips whitelist rows with empty fullName', () => {
+    const directory = buildClubMemberDirectory({
+      orgMembers: [],
+      whitelistMembers: [
+        {
+          id: 'manual-pending',
+          fullName: '   ',
+          isBcn: false,
+          positionLabel: null,
+          department: 'Ban Thành Viên',
+          generation: null,
+        },
+        {
+          id: 'onboarded-1',
+          fullName: 'Phạm Bảo Anh',
+          isBcn: false,
+          positionLabel: null,
+          department: 'Ban Thành Viên · Tiểu ban Chuyên môn',
+          generation: 'Gen 9',
+          cohortClassMajor: 'K69 - AI1 - Trí tuệ nhân tạo',
+          bio: 'Nghiên cứu Computer Vision và Multimodal.',
+        },
+      ],
+    });
+
+    expect(directory).toHaveLength(1);
+    expect(directory[0]?.fullName).toBe('Phạm Bảo Anh');
+    expect(directory[0]?.bio).toBe(
+      'K69 - AI1 - Trí tuệ nhân tạo · Khóa / Gen: Gen 9 · Nghiên cứu Computer Vision và Multimodal.',
+    );
+  });
+
+  it('deduplicates repeated orgMembers with the same name and keeps active members visible when removed from orgMembers', () => {
+    const deduped = buildClubMemberDirectory({
+      orgMembers: [
+        makeOrgMember({
+          id: 'org-first',
+          fullName: 'Trần Anh Tuấn',
+          roleTitle: 'Thành viên',
+          departmentName: 'Ban Thành Viên',
+        }),
+        makeOrgMember({
+          id: 'org-second',
+          fullName: '  Trần Anh Tuấn ',
+          roleTitle: 'Thành viên',
+          departmentName: 'Ban Chủ Nhiệm',
+        }),
+      ],
+      whitelistMembers: [
+        {
+          id: 'wl-tuan',
+          fullName: 'Trần Anh Tuấn',
+          isBcn: false,
+          positionLabel: null,
+          department: 'Ban Thành Viên',
+          generation: 'K68',
+        },
+      ],
+    });
+
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.id).toBe('org:org-first');
+
+    const afterDeleteOrg = buildClubMemberDirectory({
+      orgMembers: [],
+      whitelistMembers: [
+        {
+          id: 'wl-tuan',
+          fullName: 'Trần Anh Tuấn',
+          isBcn: false,
+          positionLabel: null,
+          department: 'Ban Thành Viên',
+          generation: 'K68',
+        },
+      ],
+    });
+
+    expect(afterDeleteOrg).toHaveLength(1);
+    expect(afterDeleteOrg[0]?.id).toBe('member:wl-tuan');
+    expect(afterDeleteOrg[0]?.fullName).toBe('Trần Anh Tuấn');
+  });
 });

@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
  */
 export async function POST(): Promise<NextResponse> {
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
 
   if (error) {
     return NextResponse.json(

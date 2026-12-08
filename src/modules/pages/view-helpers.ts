@@ -20,6 +20,30 @@ export const EVENT_FORMAT_LABELS: Record<EventFormat, string> = {
   hybrid: 'Kết hợp',
 };
 
+export const PARTNER_TYPE_LABELS: Record<string, string> = {
+  enterprise: 'Doanh nghiệp',
+  corporate: 'Doanh nghiệp',
+  academic: 'Học thuật',
+  university: 'Trường đại học',
+  lab: 'Phòng thí nghiệm',
+  research_lab: 'Phòng thí nghiệm',
+  community: 'Cộng đồng',
+  sponsor: 'Nhà tài trợ',
+  media: 'Truyền thông',
+  partner: 'Đối tác',
+};
+
+/**
+ * Translates common English partner category keys stored in CMS/DB into Vietnamese
+ * while preserving custom Vietnamese labels unchanged.
+ */
+export function formatPartnerTypeLabel(partnerType: string): string {
+  const trimmed = partnerType.trim();
+  if (!trimmed) return 'Đối tác';
+  const mapped = PARTNER_TYPE_LABELS[trimmed.toLowerCase()];
+  return mapped ?? trimmed;
+}
+
 export type SitemapEventInput = {
   slug: string;
   visibility: EventVisibility;

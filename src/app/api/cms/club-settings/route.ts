@@ -47,7 +47,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
     }
 
     const settings = await updateClubSettings(parsed.data);
-    void safeEmitNotification(buildClubIntroUpdatedNotification());
+    await safeEmitNotification(buildClubIntroUpdatedNotification());
     return NextResponse.json({ ok: true, settings }, { status: 200 });
   } catch (error) {
     return handleCmsRouteError(error, 'Lỗi hệ thống khi cập nhật cấu hình CLB');

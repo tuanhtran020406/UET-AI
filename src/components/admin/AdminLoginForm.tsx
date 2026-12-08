@@ -62,16 +62,16 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm sm:p-8">
+    <div className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-sm sm:p-8">
       <div className="mb-6 space-y-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E0F2FE] px-3 py-1 text-xs font-semibold text-[#0369A1]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-primary-soft)] px-3 py-1 text-xs font-semibold text-[var(--brand-primary-ink)]">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Cổng quản trị hệ thống</span>
         </span>
-        <h1 className="text-2xl font-bold tracking-tight text-[#1E293B]">
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
           Đăng nhập Hidden Admin Gate
         </h1>
-        <p className="text-sm text-[#475569]">
+        <p className="text-sm text-[var(--ink-secondary)]">
           Phiên quản trị độc lập dành riêng cho Ban Chủ nhiệm quản lý whitelist và phân quyền.
         </p>
       </div>
@@ -79,7 +79,7 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
       {error ? (
         <div
           role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="mb-5 flex items-start gap-2.5 rounded-xl border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-4 py-3 text-sm text-[var(--status-danger)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -88,7 +88,7 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label htmlFor="admin-username" className="mb-1 block text-sm font-semibold text-[#1E293B]">
+          <label htmlFor="admin-username" className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
             Tên đăng nhập
           </label>
           <input
@@ -103,7 +103,7 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
         </div>
 
         <div>
-          <label htmlFor="admin-password" className="mb-1 block text-sm font-semibold text-[#1E293B]">
+          <label htmlFor="admin-password" className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
             Mật khẩu
           </label>
           <input
@@ -118,7 +118,7 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
         </div>
 
         <div>
-          <label htmlFor="admin-totp" className="mb-1 block text-sm font-semibold text-[#1E293B]">
+          <label htmlFor="admin-totp" className="mb-1 block text-sm font-semibold text-[var(--ink-primary)]">
             Mã xác thực 2FA (TOTP){needsTotp ? ' *' : ' (nếu đã bật)'}
           </label>
           <input
@@ -137,17 +137,17 @@ export function AdminLoginForm({ gateSegment }: AdminLoginFormProps) {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] disabled:opacity-60"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
         >
           <Lock className="h-4 w-4" aria-hidden="true" />
           <span>{isSubmitting ? 'Đang xác thực...' : 'Đăng nhập quản trị'}</span>
         </button>
       </form>
 
-      <div className="mt-6 border-t border-[#E2E8F0] pt-4 text-center">
+      <div className="mt-6 border-t border-[var(--border-hairline)] pt-4 text-center">
         <Link
           href={`/${gateSegment}/recovery`}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-[#0284C7] hover:text-[#0369A1]"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-[var(--brand-teal)] hover:text-[var(--brand-primary-ink)]"
         >
           <KeyRound className="h-4 w-4" aria-hidden="true" />
           <span>Khôi phục mật khẩu Root Admin</span>

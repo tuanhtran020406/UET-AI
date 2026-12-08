@@ -74,6 +74,34 @@ export async function parseOptionalJsonBody(request: Request): Promise<unknown> 
   }
 }
 
+function getFileSize(entry: unknown): number | null {
+  if (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'size' in entry &&
+    typeof (entry as { size: unknown }).size === 'number'
+  ) {
+    return (entry as { size: number }).size;
+  }
+  return null;
+}
+
+const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
+
+/**
+ * Rejects oversized multipart requests via `Content-Length` before buffering the stream in RAM.
+ */
+export function assertContentLengthWithin(request: Request, maxBytes: number): void {
+  const header = request.headers.get('content-length');
+  if (!header) {
+    return;
+  }
+  const length = Number(header);
+  if (Number.isFinite(length) && length > maxBytes + MULTIPART_OVERHEAD_BYTES) {
+    throw new LogoContestError('Kích thước tệp tải lên vượt quá giới hạn cho phép', 400, 'FILE_TOO_LARGE');
+  }
+}
+
 /**
  * Parses a `multipart/form-data` request body, raising a 400 error on invalid payloads.
  */
@@ -97,17 +125,37 @@ function hasArrayBufferMethod(
 }
 
 /**
- * Reads an uploaded `FormDataEntryValue` into a Node `Buffer` when a binary Blob/File is present.
+ * Reads an uploaded `FormDataEntryValue` into a Node `Buffer` when a binary Blob/File is present,
+ * enforcing `maxBytes` before buffering into RAM when `entry.size` is known.
  */
 export async function readUploadedFileBuffer(
   entry: FormDataEntryValue | null,
+  maxBytes?: number,
 ): Promise<Buffer | null> {
   if (entry === null || typeof entry === 'string') {
     return null;
   }
 
+  if (maxBytes !== undefined) {
+    const size = getFileSize(entry);
+    if (size !== null && size > maxBytes) {
+      throw new LogoContestError(
+        'Kích thước tệp tải lên vượt quá giới hạn cho phép',
+        400,
+        'FILE_TOO_LARGE',
+      );
+    }
+  }
+
   if (entry instanceof Blob || hasArrayBufferMethod(entry)) {
     const arrayBuffer = await entry.arrayBuffer();
+    if (maxBytes !== undefined && arrayBuffer.byteLength > maxBytes) {
+      throw new LogoContestError(
+        'Kích thước tệp tải lên vượt quá giới hạn cho phép',
+        400,
+        'FILE_TOO_LARGE',
+      );
+    }
     return Buffer.from(arrayBuffer);
   }
 
